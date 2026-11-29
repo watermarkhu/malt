@@ -22,7 +22,9 @@ The checks are off by default. Switch them on with `preset = "monkeyproof"`, or 
 `[lint.categories] monkeyproof = "warn"`, or one at a time under `[lint.rules]`.
 Every check works on one file's syntax tree, so it reports what the file itself
 shows and stays silent when it would have to guess. Where a check cannot see
-everything, the limit is given here.
+everything, the limit is given here. `MP_STAT_3` and `MP_STAT_25` also look at other
+files when the path index is on (`--index` or `[index] enabled = true`, see
+[Configuration](../configuration.md#path-index)); without it they read only the file.
 
 `MP_STAT_17` (all called functions are known to MATLAB) is not implemented: it needs
 MATLAB's own function list, toolboxes and the user's path, which a single file does
@@ -46,7 +48,7 @@ A number literal in an expression that is not in the allowed list.
 
 Severity: **info** · Auto-fix: **no** · Maturity: **stable**
 
-A well-known function, or a function of the same file, is used without parentheses (`x = rand * 2`, `tic`).
+A well-known function, a function of the same file, or a function on the search path that takes no input is used without parentheses (`x = rand * 2`, `tic`).
 
 ### MP_STAT_4
 
@@ -148,7 +150,7 @@ An `if` with an `elseif` has no `else`.
 
 Severity: **error** · Auto-fix: **no** · Maturity: **stable**
 
-The constructor of an abstract class defined in the same file is called.
+The constructor of an abstract class, defined in the same file or found on the search path, is called.
 
 ### MP_STAT_26
 

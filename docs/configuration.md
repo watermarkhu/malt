@@ -452,9 +452,11 @@ paths = [".", "lib/**", "src/*", "tools/helper"]
 
 ## Path index
 
-With the index on, malt reads the classes that a class file's superclasses name on the search path (its own folder first, then `paths`), and one check reports more than MATLAB's Code Analyzer does:
+With the index on, malt reads the classes that a class file's superclasses name on the search path (its own folder first, then `paths`), and the functions a file calls. One check of the Code Analyzer's set reports more than MATLAB does:
 
 - MCEB (events in a class that is not a handle class) is also reported for a class whose superclasses are all value classes on the path. MATLAB refuses to load such a class.
+
+The [MonkeyProof checks](monkeyproof.md) use it too, when that preset or category is on: `MP_FCNS_23` and `MP_FCNS_25` (properties and method access compared with the superclasses), and the parts of `MP_FCNS_22`, `MP_STAT_3`, `MP_STAT_25` and `MP_NAMING_19` that need a function or class from another file.
 
 A superclass that is not on the path, or whose own bases are not, is unknown, and nothing is reported for it. Nothing else changes: with the index off, the diagnostics are the Code Analyzer's, whatever folders surround the file. These extra findings are malt's, not MATLAB's; the evidence is in `docs/VERIFY.md`, section 'Path index, stage 3.4'.
 

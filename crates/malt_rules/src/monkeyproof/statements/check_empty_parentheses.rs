@@ -1,6 +1,7 @@
 //! MP_STAT_3: a call without input arguments written without parentheses.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use malt_core::{Config, Diagnostic, FileContext};
 use serde::Deserialize;
@@ -91,8 +92,10 @@ pub(crate) fn run(config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>)
     let vars = variables(root, ctx.source);
     let mut known: HashSet<&str> = HashSet::new();
     let listed = name_list(params.functions, DEFAULT);
+    // Every function the file defines: a name it defines is never looked up on the path.
+    let defined = local_function_names(root, ctx.source);
     let local = if params.local_functions.unwrap_or(true) {
-        local_function_names(root, ctx.source)
+        defined.clone()
     } else {
         HashSet::new()
     };
@@ -107,12 +110,33 @@ pub(crate) fn run(config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>)
             known.insert(name);
         }
     }
-    if known.is_empty() {
+    // A function on the search path that takes no input, when the file does not define or
+    // use the name as a variable.
+    // The answer is kept per name: the same name is looked up once, not at every use.
+    let looked_up: RefCell<HashMap<String, bool>> = RefCell::new(HashMap::new());
+    let on_path = |name: &str| -> bool {
+        if vars.contains(name) || defined.contains(name) {
+            return false;
+        }
+        let Some(project) = ctx.project else {
+            return false;
+        };
+        *looked_up
+            .borrow_mut()
+            .entry(name.to_string())
+            .or_insert_with(|| {
+                project
+                    .function(name, ctx.file_path)
+                    .is_some_and(|facts| facts.max_inputs == Some(0))
+            })
+    };
+    let is_known = |name: &str| known.contains(name) || on_path(name);
+    if known.is_empty() && ctx.project.is_none() {
         return;
     }
     let message = |name: &str| format!("Add empty parentheses to the call of {name}.");
     for usage in callee_uses(root, ctx.source) {
-        if usage.kind == UseKind::Bare && usage.statement && known.contains(usage.name) {
+        if usage.kind == UseKind::Bare && usage.statement && is_known(usage.name) {
             out.push(finding(
                 ctx.source,
                 "MP_STAT_3",
@@ -127,7 +151,7 @@ pub(crate) fn run(config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>)
             return;
         }
         let name = text(node, ctx.source);
-        if known.contains(name) && is_value_position(node, parent) {
+        if is_known(name) && is_value_position(node, parent) {
             out.push(finding(
                 ctx.source,
                 "MP_STAT_3",
@@ -182,5 +206,50 @@ mod tests {
     #[test]
     fn survives_a_syntax_error() {
         let _ = hits("MP_STAT_3", "x = rand *\ntic (\n", "");
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::run;
+    use crate::test_util::{check_with_project, check_with_project_and, FactsProject};
+    use malt_core::FunctionFacts;
+
+    fn project(name: &'static str, max_inputs: Option<usize>) -> FactsProject {
+        FactsProject {
+            classes: Vec::new(),
+            functions: vec![(name, FunctionFacts { max_inputs })],
+        }
+    }
+
+    #[test]
+    fn a_function_on_the_path_without_inputs_is_flagged_as_a_bare_call() {
+        let source = "x = tick_now * 2;\n";
+        let d = check_with_project(run, source, &project("tick_now", Some(0)));
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!((d[0].line, d[0].column), (1, 5));
+    }
+
+    #[test]
+    fn a_function_on_the_path_with_inputs_is_not_a_call_without_parentheses() {
+        let source = "x = scale_by * 2;\n";
+        assert!(check_with_project(run, source, &project("scale_by", Some(1))).is_empty());
+    }
+
+    #[test]
+    fn a_variable_of_that_name_is_not_a_call() {
+        let source = "tick_now = 4;\nx = tick_now * 2;\n";
+        assert!(check_with_project(run, source, &project("tick_now", Some(0))).is_empty());
+    }
+
+    #[test]
+    fn a_function_the_file_defines_is_not_looked_up_on_the_path() {
+        // The path has a zero-input `tick_now`, but the file defines its own, which takes
+        // one. With `local_functions` off the file's functions are not reported, and the
+        // one on the path must not be reported in their place.
+        let source = "x = tick_now * 2;\nfunction r = tick_now(a)\nr = a;\nend\n";
+        let off = "[lint.rules.MP_STAT_3]\nlocal_functions = false\n";
+        let facts = project("tick_now", Some(0));
+        assert!(check_with_project_and(run, source, &facts, off).is_empty());
     }
 }
