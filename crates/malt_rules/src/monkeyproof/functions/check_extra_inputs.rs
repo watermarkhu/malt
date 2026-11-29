@@ -2,20 +2,28 @@
 //!
 //! Covers the functions the file itself defines: the main function, local functions,
 //! nested functions, and static methods called as `ClassName.method(...)` inside the
-//! class file. A call is reported when it passes more arguments than the definition has
+//! class file. With the path index on it also covers the function files on the search path,
+//! called by name or as `pkg.fn(...)` for a package function, unless the file defines the
+//! name or uses it as a variable. A call is reported when it passes more arguments than the definition has
 //! inputs. Skipped: functions that end in `varargin`, functions with a name-value or
 //! `Repeating` entry in their `arguments` block, a name defined more than once in the
 //! file, a name that is a variable where it is called, and calls with a comma-separated
-//! list argument such as `c{:}` whose length is unknown. Calls to functions in other
-//! files are not checked. MATLAB's Code Analyzer reports some of these calls too; the set
+//! list argument such as `c{:}` whose length is unknown. Without the path index, calls
+//! to functions in other files are not checked, and with it constructors and methods called
+//! on an object are not either. A file with an `import`, and a function with a `.p` or MEX
+//! file next to it, are never looked up. MATLAB's Code Analyzer reports some of these calls too; the set
 //! is off by default, so that overlap is harmless.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
-use malt_core::{Config, Diagnostic, FileContext};
+use malt_core::{Config, Diagnostic, FileContext, ProjectIndex};
 use tree_sitter::Node;
 
-use super::common::{child_of_kind, function_name, has_true_attribute, inputs, name_node, text};
+use super::common::{
+    child_of_kind, function_name, functions, has_true_attribute, inputs, name_node, text,
+};
 use crate::analysis::symbols::{DefKind, SymbolTable};
 use crate::monkeyproof::finding;
 
@@ -40,9 +48,16 @@ pub(crate) fn run(_config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>
     );
     plain.retain(|_, defs| defs.len() == 1);
     statics.retain(|_, defs| defs.len() == 1);
-    if plain.is_empty() && statics.is_empty() {
+    let project = ctx
+        .project
+        .filter(|_| !crate::monkeyproof::has_import(root, ctx.source));
+    if plain.is_empty() && statics.is_empty() && project.is_none() {
         return;
     }
+    let file_names: HashSet<&str> = functions(root)
+        .iter()
+        .map(|f| function_name(f.node, ctx.source))
+        .collect();
     let table = SymbolTable::shared(|| root, ctx.source);
     visit(
         root,
@@ -52,6 +67,10 @@ pub(crate) fn run(_config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>
             statics: &statics,
             class_name,
             table: &table,
+            file_names: &file_names,
+            project,
+            file: ctx.file_path,
+            on_path: RefCell::new(HashMap::new()),
         },
         out,
     );
@@ -60,6 +79,16 @@ pub(crate) fn run(_config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>
 struct Known<'a> {
     plain: &'a HashMap<&'a str, Vec<Limit>>,
     statics: &'a HashMap<&'a str, Vec<Limit>>,
+    /// Every function the file defines, whatever its count: a name it defines is never
+    /// looked up on the path.
+    file_names: &'a HashSet<&'a str>,
+    /// The search path, when the path index is on.
+    project: Option<&'a dyn ProjectIndex>,
+    /// The file being checked, which the search path is searched from.
+    file: &'a Path,
+    /// What the search path said about a name, kept so that a name is looked up once per
+    /// file: `None` when it is not a function on the path.
+    on_path: RefCell<HashMap<String, Option<Limit>>>,
     class_name: Option<&'a str>,
     table: &'a SymbolTable,
 }
@@ -148,7 +177,19 @@ fn check_call(call: Node, source: &str, known: &Known, out: &mut Vec<Diagnostic>
             if is_variable(known.table, name, call.start_byte()) {
                 return;
             }
-            known.plain.get(name).map(|defs| defs[0])
+            match known.plain.get(name) {
+                Some(defs) => Some(defs[0]),
+                // Not defined in the file (and so not shadowed by it): the function on
+                // the path, when the path index is on.
+                None if !known.file_names.contains(name) => known.project.and_then(|project| {
+                    *known
+                        .on_path
+                        .borrow_mut()
+                        .entry(name.to_string())
+                        .or_insert_with(|| project.function(name, known.file).map(|f| f.max_inputs))
+                }),
+                None => None,
+            }
         }
         Some(field) => {
             // `Class.method(...)`: a field expression of exactly the class name and the call.
@@ -167,7 +208,7 @@ fn check_call(call: Node, source: &str, known: &Known, out: &mut Vec<Diagnostic>
             if is_class {
                 known.statics.get(name).map(|defs| defs[0])
             } else {
-                None
+                package_limit(call, field, source, known)
             }
         }
     };
@@ -185,6 +226,44 @@ fn check_call(call: Node, source: &str, known: &Known, out: &mut Vec<Diagnostic>
             ),
         ));
     }
+}
+
+/// The limit of a call of a package function on the search path, `pkg.fn(...)` or
+/// `pkg.sub.fn(...)`: a chain of names that ends in the call, whose first name is not a
+/// variable. Whether the dotted name is a package function (and not a method of a class)
+/// is for the search path to say.
+fn package_limit(call: Node, field: Node, source: &str, known: &Known) -> Option<Limit> {
+    let project = known.project?;
+    let mut parts: Vec<&str> = Vec::new();
+    let mut cursor = field.walk();
+    let mut children = field.named_children(&mut cursor).peekable();
+    while let Some(child) = children.next() {
+        if children.peek().is_none() {
+            // The call must be the last link: `pkg.fn(1).x` indexes the result.
+            if child.id() != call.id() {
+                return None;
+            }
+        } else if child.kind() == "identifier" {
+            parts.push(text(child, source));
+        } else {
+            return None;
+        }
+    }
+    let first = *parts.first()?;
+    if is_variable(known.table, first, call.start_byte()) || known.file_names.contains(first) {
+        return None;
+    }
+    parts.push(text(call.child_by_field_name("name")?, source));
+    let dotted = parts.join(".");
+    *known
+        .on_path
+        .borrow_mut()
+        .entry(dotted.clone())
+        .or_insert_with(|| {
+            project
+                .function(&dotted, known.file)
+                .map(|facts| facts.max_inputs)
+        })
 }
 
 /// The number of arguments of a call, and whether it is certain (no list argument).
@@ -269,5 +348,78 @@ mod tests {
     #[test]
     fn broken_code_does_not_panic() {
         run(ID, "function f(a)\nf(1, 2,\nend\n", "");
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::run;
+    use crate::test_util::{check_with_project, FactsProject};
+    use malt_core::FunctionFacts;
+
+    fn project(functions: Vec<(&'static str, Option<usize>)>) -> FactsProject {
+        FactsProject {
+            classes: Vec::new(),
+            functions: functions
+                .into_iter()
+                .map(|(name, max_inputs)| (name, FunctionFacts { max_inputs }))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_call_of_a_function_on_the_path_with_too_many_inputs_fires() {
+        let source = "function p()\nx = helper(1, 2);\nend\n";
+        let d = check_with_project(run, source, &project(vec![("helper", Some(1))]));
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!((d[0].line, d[0].column), (2, 5));
+    }
+
+    #[test]
+    fn a_call_within_the_limit_or_of_unknown_inputs_is_fine() {
+        let source = "function p()\nx = helper(1);\ny = other(1, 2, 3);\nend\n";
+        let facts = project(vec![("helper", Some(1)), ("other", None)]);
+        assert!(check_with_project(run, source, &facts).is_empty());
+    }
+
+    #[test]
+    fn a_function_defined_in_the_file_is_not_looked_up_on_the_path() {
+        let source = "function p()\nx = helper(1, 2);\nend\nfunction y = helper(a)\ny = a;\nend\n";
+        let facts = project(vec![("helper", Some(5))]);
+        // The file's own helper takes one input, so the call with two is reported from it.
+        let d = check_with_project(run, source, &facts);
+        assert_eq!(d.len(), 1, "{d:?}");
+    }
+
+    #[test]
+    fn a_call_of_a_package_function_on_the_path_fires() {
+        let source = "function p()\nx = pkg.fn(1, 2);\ny = pkg.sub.fn(1, 2);\nend\n";
+        let facts = project(vec![("pkg.fn", Some(1)), ("pkg.sub.fn", Some(1))]);
+        let d = check_with_project(run, source, &facts);
+        assert_eq!(d.len(), 2, "{d:?}");
+        assert_eq!((d[0].line, d[0].column), (2, 9));
+    }
+
+    #[test]
+    fn a_struct_field_call_or_an_indexed_result_is_not_a_package_call() {
+        // `pkg` is a variable here, and `pkg.fn(1, 2).x` indexes the result.
+        let source =
+            "function p(pkg)\nx = pkg.fn(1, 2);\nend\nfunction q()\ny = pkg2.fn(1, 2).x;\nend\n";
+        let facts = project(vec![("pkg.fn", Some(1)), ("pkg2.fn", Some(1))]);
+        assert!(check_with_project(run, source, &facts).is_empty());
+    }
+
+    #[test]
+    fn a_file_with_an_import_is_not_looked_up_on_the_path() {
+        let source = "import other.*\nfunction p()\nx = helper(1, 2);\nend\n";
+        let facts = project(vec![("helper", Some(1))]);
+        assert!(check_with_project(run, source, &facts).is_empty());
+    }
+
+    #[test]
+    fn without_the_index_nothing_is_looked_up() {
+        let source = "function p()\nx = helper(1, 2);\nend\n";
+        let d = super::super::common::tests_util::run("MP_FCNS_22", source, "");
+        assert!(d.is_empty(), "{d:?}");
     }
 }

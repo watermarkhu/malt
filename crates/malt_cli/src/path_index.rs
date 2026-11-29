@@ -14,8 +14,10 @@ use std::sync::{Arc, Mutex};
 use std::{env, fs};
 
 use anyhow::{Context, Result};
-use malt_core::ProjectIndex;
-use malt_index::{Index, Kind, ParserConfig, PathConfig};
+use std::collections::BTreeSet;
+
+use malt_core::{ClassFacts, FunctionFacts, MemberFacts, ProjectIndex};
+use malt_index::{ArgumentKind, Detail, Entity, Index, Kind, ParserConfig, PathConfig};
 
 /// The search path of a run: the `[index]` settings, the working directory, and
 /// one index per folder of the files linted (each with that folder first).
@@ -104,6 +106,156 @@ impl ProjectIndex for PathIndex {
             }
         }
         Some(handle)
+    }
+
+    /// The facts of a classdef on the path: its own members and, in method resolution
+    /// order, its superclasses. A superclass that is not a classdef on the path keeps
+    /// its name and is `resolved: false`.
+    fn class(&self, name: &str, from: &Path) -> Option<ClassFacts> {
+        let index = self.index_for(from)?;
+        let folder = normal_absolute(from)?.parent()?.to_path_buf();
+        let entity = index.get_from(name, &folder).ok()??;
+        if entity.kind != Kind::Class {
+            return None;
+        }
+        let mut facts = class_facts(&entity.name, &entity, true);
+        facts.ancestors = index
+            .mro(&entity)
+            .ok()?
+            .iter()
+            .skip(1)
+            .map(|ancestor| match &ancestor.entity {
+                Some(base) => class_facts(&ancestor.name, base, true),
+                None => ClassFacts {
+                    name: ancestor.name.clone(),
+                    is_abstract: false,
+                    resolved: false,
+                    properties: Vec::new(),
+                    methods: Vec::new(),
+                    ancestors: Vec::new(),
+                },
+            })
+            .collect();
+        Some(facts)
+    }
+
+    /// The inputs a call of the function `name` on the path may pass. `None` for a
+    /// name that is not a function file on the path, and for a function whose inputs
+    /// the index cannot count (`varargin`, name-value arguments, `Repeating`).
+    fn function(&self, name: &str, from: &Path) -> Option<FunctionFacts> {
+        let index = self.index_for(from)?;
+        let folder = normal_absolute(from)?.parent()?.to_path_buf();
+        let entity = index.get_from(name, &folder).ok()??;
+        if entity.kind != Kind::Function {
+            return None;
+        }
+        // A dotted name is a package function only when its file is in a `+package` folder:
+        // the index leaves out the object of an instance method, so a count for
+        // `Class.method` would be one short.
+        if name.contains('.') && !in_package_folder(&entity) {
+            return None;
+        }
+        if shadowed_by_binary(&entity) {
+            return None;
+        }
+        let detail = entity.function()?;
+        let repeating = entity
+            .path
+            .as_ref()
+            .and_then(|path| fs::read_to_string(path).ok())
+            .is_none_or(|source| source.contains("Repeating"));
+        let countable = !repeating
+            && detail
+                .arguments
+                .iter()
+                .all(|a| !matches!(a.kind, ArgumentKind::Varargin | ArgumentKind::KeywordOnly));
+        Some(FunctionFacts {
+            max_inputs: countable.then_some(detail.arguments.len()),
+        })
+    }
+}
+
+/// Whether a `.p` or MEX file sits next to the `.m` file of `entity`. MATLAB runs those in
+/// place of the `.m`, and their inputs are not known.
+fn shadowed_by_binary(entity: &Entity) -> bool {
+    let Some(path) = entity.path.as_ref() else {
+        return false;
+    };
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else {
+        return false;
+    };
+    let stem = stem.to_string_lossy().to_string();
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            let file = e.path();
+            file.file_stem()
+                .is_some_and(|s| s.to_string_lossy() == stem)
+                && file.extension().is_some_and(|x| {
+                    let x = x.to_string_lossy().to_lowercase();
+                    x == "p" || x.starts_with("mex")
+                })
+        })
+    })
+}
+
+/// Whether the file of `entity` is directly in a `+package` folder.
+fn in_package_folder(entity: &Entity) -> bool {
+    entity
+        .path
+        .as_ref()
+        .and_then(|path| path.parent())
+        .and_then(|dir| dir.file_name())
+        .is_some_and(|name| name.to_string_lossy().starts_with('+'))
+}
+
+/// The access of a member: its `key` attribute (`GetAccess`, `SetAccess`), else
+/// `Access`, else `public`. The index keeps only the non-public ones.
+fn access_of(attributes: &BTreeSet<String>, key: &str) -> String {
+    let find = |prefix: &str| {
+        attributes
+            .iter()
+            .find_map(|a| a.strip_prefix(prefix))
+            .map(str::to_string)
+    };
+    find(&format!("{key}="))
+        .or_else(|| find("Access="))
+        .unwrap_or_else(|| "public".to_string())
+}
+
+/// The facts of one classdef entity, with its own members only.
+fn class_facts(name: &str, entity: &Entity, resolved: bool) -> ClassFacts {
+    let mut properties = Vec::new();
+    let mut methods = Vec::new();
+    for member in entity.members.values() {
+        let is_abstract = member.attributes.contains("Abstract");
+        match &member.detail {
+            Detail::Property(_) => properties.push(MemberFacts {
+                name: member.name.clone(),
+                access: access_of(&member.attributes, "Access"),
+                get_access: access_of(&member.attributes, "GetAccess"),
+                set_access: access_of(&member.attributes, "SetAccess"),
+                is_abstract,
+            }),
+            Detail::Function(detail) if !detail.is_getter && !detail.is_setter => {
+                methods.push(MemberFacts {
+                    name: member.name.clone(),
+                    access: access_of(&member.attributes, "Access"),
+                    get_access: String::new(),
+                    set_access: String::new(),
+                    is_abstract,
+                });
+            }
+            _ => {}
+        }
+    }
+    let abstract_method = methods.iter().any(|m| m.is_abstract);
+    ClassFacts {
+        name: name.to_string(),
+        is_abstract: entity.attributes.contains("Abstract") || abstract_method,
+        resolved,
+        properties,
+        methods,
+        ancestors: Vec::new(),
     }
 }
 
@@ -315,5 +467,167 @@ mod tests {
         let dir = project(&[("cfg.toml", "[index]\nenable = true\n")]);
         let err = load_settings(Some(&dir.path().join("cfg.toml"))).unwrap_err();
         assert!(format!("{err:#}").contains("enable"), "{err:#}");
+    }
+}
+
+#[cfg(test)]
+mod facts_tests {
+    use super::*;
+
+    /// A project in a temporary folder with the given `(name, source)` files.
+    fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, source) in files {
+            fs::write(dir.path().join(name), source).unwrap();
+        }
+        dir
+    }
+
+    fn index_in(dir: &Path) -> PathIndex {
+        PathIndex {
+            settings: PathConfig::default(),
+            cwd: fs::canonicalize(dir).unwrap(),
+            parser: ParserConfig::default(),
+            by_folder: Mutex::new(HashMap::new()),
+        }
+    }
+
+    const BASE: &str = "classdef base_p\nproperties\nname1 = 1;\nend\nproperties (Access = private)\nsecret = 2;\nend\nmethods (Access = protected)\nfunction r = go(obj)\nr = 1;\nend\nend\nend\n";
+
+    #[test]
+    fn a_class_reports_its_properties_and_method_access() {
+        let dir = project(&[
+            ("base_p.m", BASE),
+            ("sub_p.m", "classdef sub_p < base_p\nend\n"),
+        ]);
+        let index = index_in(dir.path());
+        let facts = index.class("base_p", &dir.path().join("user.m")).unwrap();
+        assert!(facts.resolved);
+        let name1 = facts.properties.iter().find(|p| p.name == "name1").unwrap();
+        assert_eq!(
+            (name1.get_access.as_str(), name1.set_access.as_str()),
+            ("public", "public")
+        );
+        let secret = facts
+            .properties
+            .iter()
+            .find(|p| p.name == "secret")
+            .unwrap();
+        assert_eq!(
+            (secret.get_access.as_str(), secret.set_access.as_str()),
+            ("private", "private")
+        );
+        let go = facts.methods.iter().find(|m| m.name == "go").unwrap();
+        assert_eq!(go.access, "protected");
+    }
+
+    #[test]
+    fn ancestors_are_listed_in_order_and_unknown_ones_are_unresolved() {
+        let dir = project(&[
+            ("base_p.m", BASE),
+            ("sub_p.m", "classdef sub_p < base_p & handle\nend\n"),
+        ]);
+        let index = index_in(dir.path());
+        let facts = index.class("sub_p", &dir.path().join("user.m")).unwrap();
+        let names: Vec<(&str, bool)> = facts
+            .ancestors
+            .iter()
+            .map(|a| (a.name.as_str(), a.resolved))
+            .collect();
+        assert_eq!(names, vec![("base_p", true), ("handle", false)]);
+    }
+
+    #[test]
+    fn package_functions_are_counted_and_class_methods_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("+pk")).unwrap();
+        fs::write(
+            dir.path().join("+pk/f_pk.m"),
+            "function y = f_pk(a, b)\ny = a;\nend\n",
+        )
+        .unwrap();
+        fs::create_dir(dir.path().join("@fc")).unwrap();
+        fs::write(dir.path().join("@fc/fc.m"), "classdef fc\nend\n").unwrap();
+        fs::write(
+            dir.path().join("@fc/meth.m"),
+            "function r = meth(obj, a)\nr = a;\nend\n",
+        )
+        .unwrap();
+        let index = index_in(dir.path());
+        let from = dir.path().join("user.m");
+        assert_eq!(
+            index.function("pk.f_pk", &from).unwrap().max_inputs,
+            Some(2)
+        );
+        assert_eq!(index.function("fc.meth", &from), None);
+    }
+
+    #[test]
+    fn a_p_or_mex_file_next_to_the_function_hides_its_inputs() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("sh_f.m"),
+            "function y = sh_f(a)\ny = a;\nend\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("sh_f.mexa64"), "").unwrap();
+        fs::write(
+            dir.path().join("pl_f.m"),
+            "function y = pl_f(a)\ny = a;\nend\n",
+        )
+        .unwrap();
+        let index = index_in(dir.path());
+        let from = dir.path().join("user.m");
+        assert_eq!(index.function("sh_f", &from), None);
+        assert_eq!(index.function("pl_f", &from).unwrap().max_inputs, Some(1));
+    }
+
+    #[test]
+    fn local_functions_after_a_classdef_are_not_methods() {
+        let dir = project(&[(
+            "loc_c.m",
+            "classdef loc_c\nmethods\nfunction r = real_m(obj)\nr = helper_l(1);\nend\nend\nend\n\nfunction y = helper_l(x)\ny = x;\nend\n",
+        )]);
+        let index = index_in(dir.path());
+        let facts = index.class("loc_c", &dir.path().join("user.m")).unwrap();
+        let methods: Vec<&str> = facts.methods.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(methods, vec!["real_m"]);
+    }
+
+    #[test]
+    fn abstract_classes_are_known() {
+        let dir = project(&[
+            ("shape_a.m", "classdef (Abstract) shape_a\nend\n"),
+            (
+                "solid_a.m",
+                "classdef solid_a\nmethods (Abstract)\nvolume(obj)\nend\nend\n",
+            ),
+            ("plain_a.m", "classdef plain_a\nend\n"),
+        ]);
+        let index = index_in(dir.path());
+        let from = dir.path().join("user.m");
+        assert!(index.class("shape_a", &from).unwrap().is_abstract);
+        assert!(index.class("solid_a", &from).unwrap().is_abstract);
+        assert!(!index.class("plain_a", &from).unwrap().is_abstract);
+    }
+
+    #[test]
+    fn a_function_reports_how_many_inputs_a_call_may_pass() {
+        let dir = project(&[
+            ("helper_f.m", "function y = helper_f(a, b)\ny = a + b;\nend\n"),
+            ("vari_f.m", "function y = vari_f(a, varargin)\ny = a;\nend\n"),
+            ("named_f.m", "function y = named_f(a)\narguments\n    a\n    opts.Scale (1,1) double = 1\nend\ny = a;\nend\n"),
+            ("solid_a.m", "classdef solid_a\nend\n"),
+        ]);
+        let index = index_in(dir.path());
+        let from = dir.path().join("user.m");
+        assert_eq!(
+            index.function("helper_f", &from).unwrap().max_inputs,
+            Some(2)
+        );
+        assert_eq!(index.function("vari_f", &from).unwrap().max_inputs, None);
+        assert_eq!(index.function("named_f", &from).unwrap().max_inputs, None);
+        assert_eq!(index.function("solid_a", &from), None);
+        assert_eq!(index.function("no_such_fn", &from), None);
     }
 }

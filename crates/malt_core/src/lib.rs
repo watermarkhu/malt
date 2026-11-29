@@ -33,4 +33,7 @@ pub use linter::{
 };
 pub use preset::{PresetDef, DEFAULT_PRESET, PRESETS};
 pub use registry::RuleRegistry;
-pub use rule::{Category, FileContext, Maturity, NodeContext, ProjectIndex, Rule};
+pub use rule::{
+    Category, ClassFacts, FileContext, FunctionFacts, Maturity, MemberFacts, NodeContext,
+    ProjectIndex, Rule,
+};

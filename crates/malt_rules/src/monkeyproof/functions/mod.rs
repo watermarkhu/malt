@@ -20,9 +20,13 @@
 //! `[lint.categories] monkeyproof = "warn"`, or one by one under `[lint.rules]`.
 //!
 //! Each check reads one file. Where a rule needs more than that, the check does the part the
-//! file shows and says so below. FCNS-23 (properties re-implemented from a superclass) and
-//! FCNS-25 (method access differing from the superclass) are not implemented: they need the
-//! superclass, and the path index of malt only tells whether a class is a handle class.
+//! file shows and says so below.
+//!
+//! FCNS-23 (properties re-implemented from a superclass), FCNS-25 (method access differing
+//! from the superclass) and, for functions in other files, FCNS-22 need the path index:
+//! switch it on with `--index` or `[index] enabled = true` (see
+//! [Configuration](../configuration.md#path-index)). Without it they report nothing about other
+//! files, and the default output of malt does not change.
 //!
 //! ## Check IDs
 //!
@@ -41,8 +45,10 @@
 //! | MP_FCNS_18 | error | no | A method declared by signature has no implementation. |
 //! | MP_FCNS_19 | error | no | The inputs or outputs of a declared method differ from its implementation. |
 //! | MP_FCNS_21 | error | no | A loop variable is read after its loop. |
-//! | MP_FCNS_22 | error | no | A function defined in the file is called with more inputs than it takes. |
+//! | MP_FCNS_22 | error | no | A function defined in the file, or found on the search path, is called with more inputs than it takes. |
+//! | MP_FCNS_23 | error | no | A class declares a property again that a superclass on the search path declares. |
 //! | MP_FCNS_24 | warning | no | A call to a Java function, a Java package or an import of Java classes. |
+//! | MP_FCNS_25 | error | no | A method has a different access than the method of a superclass on the search path that it overrides. |
 //!
 //! ## Parameters
 //!
@@ -91,9 +97,24 @@
 //! - MP_FCNS_21 reports reads of a loop variable after its loop with no assignment in
 //!   between.
 //! - MP_FCNS_22 covers the main, local and nested functions of the file and static methods
-//!   called as `Class.method(...)`. Functions with `varargin` or name-value arguments are
-//!   skipped, and so are calls with a `c{:}` argument. MATLAB's own Code Analyzer reports
-//!   some of the same calls.
+//!   called as `Class.method(...)`. With the path index on it also covers calls of function
+//!   files on the search path (`helper(...)`) and of package functions (`pkg.fn(...)`,
+//!   `pkg.sub.fn(...)`), unless the file defines the name or uses it as a variable.
+//!   Functions with `varargin` or name-value arguments are skipped, and so are calls with a
+//!   `c{:}` argument. A file with an `import` is not looked up on the path, and neither is a function that
+//!   has a `.p` or MEX file next to it. Not covered: constructors and methods called on an
+//!   object.
+//!   MATLAB's own Code Analyzer reports some of the same calls.
+//! - MP_FCNS_23 needs the path index. It reports a property that the file declares when a
+//!   superclass on the search path declares one of that name, unless the inherited one is
+//!   `Abstract`, or both its `GetAccess` and `SetAccess` are `private`. A superclass that is
+//!   not on the path gives nothing.
+//! - MP_FCNS_25 needs the path index. It compares the access of a method the file declares
+//!   with the same method of the nearest superclass on the path that declares it. It leaves
+//!   out constructors, a `private` method of the superclass (a subclass cannot see it, so it
+//!   may reuse the name; this is the usual reading and has not been confirmed in MATLAB), and
+//!   `restricted` access on either side, because the index only knows that an access is
+//!   restricted, not which classes it names.
 //! - MP_FCNS_24 reports calls of the Java functions, expressions that start with a Java
 //!   package and imports of such packages. A variable with the name of a package is not Java.
 //!
@@ -135,15 +156,18 @@ mod check_extra_inputs;
 mod check_iterator_outside;
 mod check_iterator_reuse;
 mod check_java;
+mod check_method_access;
 mod check_mex;
 mod check_nested;
 mod check_nesting;
 mod check_script;
 mod check_signature_match;
 mod check_size;
+mod check_superclass_property;
 mod check_suppress;
 mod common;
 mod implementations;
+mod inheritance;
 
 use super::{Check, GroupEngine};
 
@@ -218,6 +242,16 @@ pub(crate) const CHECKS: &[Check] = &[
         id: "MP_FCNS_22",
         level: 1,
         run: check_extra_inputs::run,
+    },
+    Check {
+        id: "MP_FCNS_23",
+        level: 1,
+        run: check_superclass_property::run,
+    },
+    Check {
+        id: "MP_FCNS_25",
+        level: 1,
+        run: check_method_access::run,
     },
     Check {
         id: "MP_FCNS_24",

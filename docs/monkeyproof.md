@@ -53,21 +53,23 @@ max_length = 140
 ## What is covered
 
 The standard has 102 rules. Its own tool checks 66 of them automatically. The other 36 need a person: spelling in
-comments, descriptive names, single responsibility, repeated code. malt implements 63 of the 66 and leaves those 36 out.
+comments, descriptive names, single responsibility, repeated code. malt implements 65 of the 66 and leaves those 36 out.
 
 | Chapter | Page | Checks |
 | ------- | ---- | ------ |
 | Naming conventions | [MonkeyProof naming](rules/monkeyproof-naming.md) | 7 |
 | Layout and comments | [MonkeyProof layout](rules/monkeyproof-layout.md) | 13 |
 | Statements and expressions | [MonkeyProof statements](rules/monkeyproof-statements.md) | 22 of 23 |
-| Higher level rules | [MonkeyProof functions](rules/monkeyproof-functions.md) | 15 of 17 |
+| Higher level rules | [MonkeyProof functions](rules/monkeyproof-functions.md) | 17 |
 | Security | [MonkeyProof security](rules/monkeyproof-security.md) | 6 |
 
-Three automatic rules are not implemented, because they need information a single file does not hold:
+One automatic rule is not implemented: `STAT-17`, every called function is known to MATLAB. It needs the functions of
+MATLAB and its toolboxes and the user's path, which malt does not have.
 
-- `STAT-17`, every called function is known to MATLAB, needs the functions of MATLAB and its toolboxes and the user's path.
-- `FCNS-23` and `FCNS-25`, no re-implemented properties and no changed method access compared with a superclass, need the
-  superclass itself. The path index only knows whether a class is a handle class.
+Some rules look at other files, and need the [path index](configuration.md#path-index) (`--index`, or `[index] enabled =
+true`): `FCNS-23` and `FCNS-25` (a class that re-implements a property of a superclass, or changes the access of a
+method it overrides), and the parts of `FCNS-22`, `STAT-3`, `STAT-25` and `NAMING-19` that need a function or class
+from another file. Without the index these checks read only the file, so the default output does not change.
 
 Some checks cover part of their rule for the same reason. Each page says which, and what the check does not catch.
 

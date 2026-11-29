@@ -27,6 +27,60 @@ impl ProjectIndex for StubProject {
     }
 }
 
+/// A search path with the given class and function facts, looked up by name.
+#[derive(Default)]
+pub struct FactsProject {
+    pub classes: Vec<malt_core::ClassFacts>,
+    pub functions: Vec<(&'static str, malt_core::FunctionFacts)>,
+}
+
+impl ProjectIndex for FactsProject {
+    fn is_handle_class(&self, _name: &str, _from: &Path) -> Option<bool> {
+        None
+    }
+
+    fn class(&self, name: &str, _from: &Path) -> Option<malt_core::ClassFacts> {
+        self.classes.iter().find(|c| c.name == name).cloned()
+    }
+
+    fn function(&self, name: &str, _from: &Path) -> Option<malt_core::FunctionFacts> {
+        self.functions
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, facts)| facts.clone())
+    }
+}
+
+/// Run one check function over `source` with `project` as the search path. The file is
+/// `/project/sub.m`, so the path is absolute and needs no file on disk.
+pub fn check_with_project(
+    run: fn(&malt_core::Config, &FileContext, &mut Vec<Diagnostic>),
+    source: &str,
+    project: &dyn ProjectIndex,
+) -> Vec<Diagnostic> {
+    check_with_project_and(run, source, project, "")
+}
+
+/// [`check_with_project`] with `toml` as the configuration.
+pub fn check_with_project_and(
+    run: fn(&malt_core::Config, &FileContext, &mut Vec<Diagnostic>),
+    source: &str,
+    project: &dyn ProjectIndex,
+    toml: &str,
+) -> Vec<Diagnostic> {
+    let tree = parse(source);
+    let config = malt_core::Config::from_toml(toml).expect("valid test configuration");
+    let ctx = FileContext {
+        tree: &tree,
+        source,
+        file_path: Path::new("/project/sub.m"),
+        project: Some(project),
+    };
+    let mut out = Vec::new();
+    run(&config, &ctx, &mut out);
+    out
+}
+
 /// Parse MATLAB source and return the tree.
 pub fn parse(source: &str) -> tree_sitter::Tree {
     let mut parser = Parser::new();

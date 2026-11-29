@@ -48,7 +48,8 @@
 //!   A name passes when it starts with an uppercase letter and has letters only.
 //! - `MP_NAMING_19`: no parameters. A file is a unit test when its class derives from a
 //!   `TestCase` or from a class whose name ends in `Test`, or when it calls
-//!   `functiontests`. Scripts are never reported, since a test script looks like any other
+//!   `functiontests`. With the path index on, a class also counts when a base class on the
+//!   search path reaches a `TestCase` further up. Scripts are never reported, since a test script looks like any other
 //!   script. Methods are not reported. A file name ending in `Test` is reported at the
 //!   first class or function of the file unless that name is reported already.
 //! - `MP_NAMING_20`: `max_variable_length = 63`, `min_function_length = 3`,

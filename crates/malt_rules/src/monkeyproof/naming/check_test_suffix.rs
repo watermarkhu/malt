@@ -45,6 +45,32 @@ fn is_unit_test(root: Node, source: &str) -> bool {
     uses_functiontests(root, source)
 }
 
+/// Whether the first class of the file has a superclass on the path whose hierarchy
+/// reaches a `TestCase` (or a class whose name ends in `Test`). The path index shows the
+/// whole hierarchy, so a base of a base counts too. Needs `FileContext::project`.
+fn derives_from_test_case(ctx: &FileContext, root: Node) -> bool {
+    let Some(project) = ctx.project else {
+        return false;
+    };
+    let mut cursor = root.walk();
+    let Some(class) = root
+        .named_children(&mut cursor)
+        .find(|c| c.kind() == "class_definition")
+    else {
+        return false;
+    };
+    superclasses(class, ctx.source).iter().any(|base| {
+        project
+            .class(base, ctx.file_path)
+            .is_some_and(|facts| facts.ancestors.iter().any(|a| is_test_name(&a.name)))
+    })
+}
+
+fn is_test_name(name: &str) -> bool {
+    let last = name.rsplit('.').next().unwrap_or(name);
+    last.ends_with("TestCase") || last.ends_with("Test")
+}
+
 fn uses_functiontests(node: Node, source: &str) -> bool {
     if node.kind() == "function_call"
         && node
@@ -71,7 +97,7 @@ fn is_script(root: Node) -> bool {
 /// unit test.
 pub(crate) fn run(_config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>) {
     let root = ctx.tree.root_node();
-    if is_script(root) || is_unit_test(root, ctx.source) {
+    if is_script(root) || is_unit_test(root, ctx.source) || derives_from_test_case(ctx, root) {
         return;
     }
     let mut names = Vec::new();
@@ -209,5 +235,60 @@ mod tests {
     #[test]
     fn broken_code_does_not_panic() {
         run("classdef <\nfunction\n", "xTest.m");
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::run;
+    use crate::test_util::{check_with_project, FactsProject};
+    use malt_core::{ClassFacts, Diagnostic};
+
+    fn base(name: &str, ancestors: Vec<&str>) -> ClassFacts {
+        ClassFacts {
+            name: name.to_string(),
+            is_abstract: false,
+            resolved: true,
+            properties: Vec::new(),
+            methods: Vec::new(),
+            ancestors: ancestors
+                .into_iter()
+                .map(|a| ClassFacts {
+                    name: a.to_string(),
+                    is_abstract: false,
+                    resolved: false,
+                    properties: Vec::new(),
+                    methods: Vec::new(),
+                    ancestors: Vec::new(),
+                })
+                .collect(),
+        }
+    }
+
+    fn check(source: &str, classes: Vec<ClassFacts>) -> Vec<Diagnostic> {
+        let project = FactsProject {
+            classes,
+            functions: Vec::new(),
+        };
+        check_with_project(run, source, &project)
+    }
+
+    const SOURCE: &str = "classdef ParserTest < SharedBase\nend\n";
+
+    #[test]
+    fn a_base_on_the_path_that_reaches_test_case_makes_a_unit_test() {
+        let classes = vec![base("SharedBase", vec!["matlab.unittest.TestCase"])];
+        assert!(check(SOURCE, classes).is_empty());
+    }
+
+    #[test]
+    fn a_base_on_the_path_that_is_not_a_test_is_reported() {
+        let classes = vec![base("SharedBase", vec!["handle"])];
+        assert_eq!(check(SOURCE, classes).len(), 1);
+    }
+
+    #[test]
+    fn an_unknown_base_is_reported() {
+        assert_eq!(check(SOURCE, Vec::new()).len(), 1);
     }
 }

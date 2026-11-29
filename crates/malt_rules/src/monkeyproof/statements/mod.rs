@@ -20,7 +20,9 @@
 //! `[lint.categories] monkeyproof = "warn"`, or one at a time under `[lint.rules]`.
 //! Every check works on one file's syntax tree, so it reports what the file itself
 //! shows and stays silent when it would have to guess. Where a check cannot see
-//! everything, the limit is given here.
+//! everything, the limit is given here. `MP_STAT_3` and `MP_STAT_25` also look at other
+//! files when the path index is on (`--index` or `[index] enabled = true`, see
+//! [Configuration](../configuration.md#path-index)); without it they read only the file.
 //!
 //! `MP_STAT_17` (all called functions are known to MATLAB) is not implemented: it needs
 //! MATLAB's own function list, toolboxes and the user's path, which a single file does
@@ -32,7 +34,7 @@
 //! | -------- | -------- | --- | ----------- |
 //! | MP_STAT_1 | info | no | A constant (`MAX_SIZE = 100`, capitals, literal value) is defined after other code in a function body. Only the top level of the body is looked at. |
 //! | MP_STAT_2 | warning | no | A number literal in an expression that is not in the allowed list. |
-//! | MP_STAT_3 | info | no | A well-known function, or a function of the same file, is used without parentheses (`x = rand * 2`, `tic`). |
+//! | MP_STAT_3 | info | no | A well-known function, a function of the same file, or a function on the search path that takes no input is used without parentheses (`x = rand * 2`, `tic`). |
 //! | MP_STAT_4 | info | no | More than one statement starts on a line. |
 //! | MP_STAT_5 | info | no | An `if` has neither `elseif` nor `else`, and is not error or input handling. |
 //! | MP_STAT_6 | warning | no | A `switch` has no `otherwise`. |
@@ -49,7 +51,7 @@
 //! | MP_STAT_22 | warning | no | The variable `ans` is read or written by name. |
 //! | MP_STAT_23 | warning | no | A call of a debugger function such as `keyboard` or `dbstop`. |
 //! | MP_STAT_24 | warning | no | An `if` with an `elseif` has no `else`. |
-//! | MP_STAT_25 | error | no | The constructor of an abstract class defined in the same file is called. |
+//! | MP_STAT_25 | error | no | The constructor of an abstract class, defined in the same file or found on the search path, is called. |
 //! | MP_STAT_26 | info | no | A statement in command syntax with arguments (`hold on`). |
 //! | MP_STAT_27 | warning | no | A function that reads or writes another workspace (`evalin`, `assignin`, `who`, `clc`, ...). |
 //!
@@ -96,9 +98,11 @@
 //!
 //! ## Notes on individual checks
 //!
-//! - `MP_STAT_3` trusts a name only when it is on the list or defined in the file, and
-//!   never when the file also uses it as a variable. Constants such as `pi`, `eps`, `Inf`
-//!   and `NaN` are values, not calls.
+//! - `MP_STAT_3` trusts a name only when it is on the list, defined in the file, or (with the
+//!   path index on) a function file on the search path that takes no input, and never when
+//!   the file also uses it as a variable. Constants such as `pi`, `eps`, `Inf` and `NaN`
+//!   are values, not calls. A file with an `import` is not looked up on the path, and neither is a
+//!   function that has a `.p` or MEX file next to it.
 //! - `MP_STAT_5` leaves out an `if` whose body only errors or returns, and an `if` that
 //!   tests `nargin`, `nargout`, `exist`, or a predicate on an input of the function. An
 //!   `if` with an `elseif` is reported by `MP_STAT_24` only.
@@ -110,7 +114,10 @@
 //! - `MP_STAT_13` counts any mention of the struct as a use, including reading a field.
 //! - `MP_STAT_18` reads the rule strictly: a `catch` that only logs or assigns a default
 //!   hides the error from the caller and is reported.
-//! - `MP_STAT_25` knows only the abstract classes defined in the same file.
+//! - `MP_STAT_25` knows the abstract classes defined in the same file and, with the path
+//!   index on, the ones found on the search path. A class that the file defines shadows one
+//!   of the same name on the path. A class is abstract when it is declared `Abstract` or
+//!   declares an abstract method.
 //!
 //! ## Examples
 //!

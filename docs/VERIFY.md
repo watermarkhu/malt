@@ -342,6 +342,16 @@ Limits: the index is built per folder of a linted file (its own folder first) an
 
 Tests: `crates/malt_rules` (MCEB with a stub search path, index-on and index-off cases, handle and unknown bases); `crates/malt_cli/src/path_index.rs` (the adapter on temporary projects: handle through a project base, value chains, unknown and MathWorks bases, a base on the configured path, a file outside the path, relative paths, `[index]` parsing); `crates/malt_cli/tests/path_index.rs` (the golden default output, `--index` adds exactly the one finding, config and flag precedence, a configured path, a missing folder as a stderr warning, an invalid `[index]` table as an error).
 
+## Path index, MonkeyProof checks
+
+The MonkeyProof checks are malt's own set, not MATLAB's, so there is no MATLAB expectation for them and nothing to probe. What the path index gives them is facts about classes and functions on the search path: for a class, its own properties and methods with their access, its abstractness, and its superclasses in method resolution order; for a function, how many inputs a call may pass, or none known when it ends in `varargin`, takes name-value arguments or has a `Repeating` argument. A superclass that is not on the path has no members, so a finding always needs a member the index actually read in a known class.
+
+- **MP_FCNS_23** and **MP_FCNS_25** are new and need the index. FCNS-25 leaves out constructors, `restricted` access on either side (the index keeps that an access is restricted, not which classes it names) and a `private` method of the superclass. The `private` case is a choice, not something confirmed in MATLAB: a subclass cannot see such a method, so reusing its name is treated as fine.
+- **MP_STAT_25** (abstract class instantiated), **MP_FCNS_22** (too many inputs), **MP_STAT_3** (zero-input function called without parentheses) and **MP_NAMING_19** (a base that reaches `TestCase`) also look at other files when the index is on. FCNS-22 and STAT-3 look up top-level function files and, for FCNS-22, package functions. A dotted name counts only when its file is in a `+package` folder, because the index leaves out the object of an instance method and a count for `Class.method` would be one short.
+- Left alone, so nothing is reported: a file with an `import` (it can bring in any name) and a function with a `.p` or MEX file in the same folder (MATLAB runs that instead). A file that defines a name, or uses it as a variable, is never looked up on the path. Not done: constructors and methods called on an object in FCNS-22.
+
+Without the index none of this runs, and the default output does not change. Tests: `crates/malt_rules` (each check with a stub search path, index-on and index-off cases), `crates/malt_cli/src/path_index.rs` (the adapter on temporary projects: class facts, access, abstractness, ancestors, package functions and class-folder methods).
+
 ## Cross-check against MATLAB (path index)
 
 `crates/malt_cli/tests/matlab_namespace.rs` checks the path index (`malt_index`) against MATLAB on the same folders. It runs in two phases.

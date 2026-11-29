@@ -22,9 +22,13 @@ The checks are off by default. Switch them on with `preset = "monkeyproof"`, or 
 `[lint.categories] monkeyproof = "warn"`, or one by one under `[lint.rules]`.
 
 Each check reads one file. Where a rule needs more than that, the check does the part the
-file shows and says so below. FCNS-23 (properties re-implemented from a superclass) and
-FCNS-25 (method access differing from the superclass) are not implemented: they need the
-superclass, and the path index of malt only tells whether a class is a handle class.
+file shows and says so below.
+
+FCNS-23 (properties re-implemented from a superclass), FCNS-25 (method access differing
+from the superclass) and, for functions in other files, FCNS-22 need the path index:
+switch it on with `--index` or `[index] enabled = true` (see
+[Configuration](../configuration.md#path-index)). Without it they report nothing about other
+files, and the default output of malt does not change.
 
 ## Check IDs
 
@@ -110,13 +114,25 @@ A loop variable is read after its loop.
 
 Severity: **error** · Auto-fix: **no** · Maturity: **stable**
 
-A function defined in the file is called with more inputs than it takes.
+A function defined in the file, or found on the search path, is called with more inputs than it takes.
+
+### MP_FCNS_23
+
+Severity: **error** · Auto-fix: **no** · Maturity: **stable**
+
+A class declares a property again that a superclass on the search path declares.
 
 ### MP_FCNS_24
 
 Severity: **warning** · Auto-fix: **no** · Maturity: **stable**
 
 A call to a Java function, a Java package or an import of Java classes.
+
+### MP_FCNS_25
+
+Severity: **error** · Auto-fix: **no** · Maturity: **stable**
+
+A method has a different access than the method of a superclass on the search path that it overrides.
 
 ## Examples
 

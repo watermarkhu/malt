@@ -215,6 +215,65 @@ pub trait ProjectIndex: Send + Sync {
     /// `handle` in it. `None`: unknown, because the name or one of its bases is
     /// not on the path.
     fn is_handle_class(&self, name: &str, from: &Path) -> Option<bool>;
+
+    /// The facts of the class `name` on the path, as named from the file `from`, or
+    /// `None` when it is not a classdef on the path. Its `ancestors` are in method
+    /// resolution order. Hosts without a path index keep the default.
+    fn class(&self, _name: &str, _from: &Path) -> Option<ClassFacts> {
+        None
+    }
+
+    /// The facts of the function `name` on the path, as named from the file `from`, or
+    /// `None` when it is not a function file on the path.
+    fn function(&self, _name: &str, _from: &Path) -> Option<FunctionFacts> {
+        None
+    }
+}
+
+/// A property or method a class declares, as far as the attributes that the
+/// monkeyproof checks read. Access values are `public`, `protected`, `private`,
+/// `restricted` (a list or one class of `?Cls`) or `immutable`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberFacts {
+    /// The member name.
+    pub name: String,
+    /// The access of the member. For a property, the access of `GetAccess` and
+    /// `SetAccess` is in `get_access` and `set_access` instead.
+    pub access: String,
+    /// The read access of a property (`GetAccess`, else `Access`, else `public`).
+    pub get_access: String,
+    /// The write access of a property (`SetAccess`, else `Access`, else `public`).
+    pub set_access: String,
+    /// Whether the member is declared `Abstract`, with or without a body.
+    pub is_abstract: bool,
+}
+
+/// The facts of a class on the path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassFacts {
+    /// The class name, as written in its classdef.
+    pub name: String,
+    /// Whether the class is `Abstract`, or declares an abstract method.
+    pub is_abstract: bool,
+    /// Whether the classdef was read and its own members are known. `false` for a
+    /// superclass that is not on the path: its other fields are then empty.
+    pub resolved: bool,
+    /// The properties the class declares itself.
+    pub properties: Vec<MemberFacts>,
+    /// The methods the class declares itself, constructor included.
+    pub methods: Vec<MemberFacts>,
+    /// The superclasses in method resolution order, each with its own fields (its
+    /// `ancestors` is empty). A superclass that is not on the path has `resolved`
+    /// `false` and keeps the name as written.
+    pub ancestors: Vec<ClassFacts>,
+}
+
+/// The facts of a function on the path that the monkeyproof checks read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionFacts {
+    /// How many inputs a call may pass, or `None` when any number may be passed
+    /// (a trailing `varargin`, name-value arguments or a `Repeating` argument).
+    pub max_inputs: Option<usize>,
 }
 
 /// Context passed to [`Rule::check_file`] after the full traversal completes.

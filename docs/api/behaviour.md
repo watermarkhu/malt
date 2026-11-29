@@ -56,8 +56,9 @@ a package (`mlog.Logger.addMessage`).
   the file).
 - Getters and setters (`get.X`, `set.X`) attach to the property `X` of the class, as its `getter` and `setter`. Without a
   property, they are members named `X` with `is_getter` or `is_setter` set.
-- Attributes: `Access`, `GetAccess` and `SetAccess` (not `public` ones) become `Access=private`. A class list (`{?Cls}`)
-  or one class (`?Cls`) becomes `Access=restricted`. The boolean attributes (`Abstract`, `Hidden`, `Sealed`, `Static`,
+- Attributes: an `Access` that is not `public` becomes `Access=<value>`, with the value `protected`, `private` or
+  `immutable`; a class list (`{?Cls}`) or one class (`?Cls`) becomes `restricted`, and any other value reads as
+  `private`. A property does the same for `GetAccess` and `SetAccess`. The boolean attributes (`Abstract`, `Hidden`, `Sealed`, `Static`,
   `Constant`, `Dependent`, `Transient`, and the like) become their names. A class's `Abstract`, `Hidden` and `Sealed`
   are its attributes too.
 - Enumerations: the members of each `enumeration` block, with their values as written.
