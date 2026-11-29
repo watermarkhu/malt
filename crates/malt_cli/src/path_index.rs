@@ -155,6 +155,9 @@ impl ProjectIndex for PathIndex {
         if name.contains('.') && !in_package_folder(&entity) {
             return None;
         }
+        if shadowed_by_binary(&entity) {
+            return None;
+        }
         let detail = entity.function()?;
         let repeating = entity
             .path
@@ -170,6 +173,29 @@ impl ProjectIndex for PathIndex {
             max_inputs: countable.then_some(detail.arguments.len()),
         })
     }
+}
+
+/// Whether a `.p` or MEX file sits next to the `.m` file of `entity`. MATLAB runs those in
+/// place of the `.m`, and their inputs are not known.
+fn shadowed_by_binary(entity: &Entity) -> bool {
+    let Some(path) = entity.path.as_ref() else {
+        return false;
+    };
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else {
+        return false;
+    };
+    let stem = stem.to_string_lossy().to_string();
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            let file = e.path();
+            file.file_stem()
+                .is_some_and(|s| s.to_string_lossy() == stem)
+                && file.extension().is_some_and(|x| {
+                    let x = x.to_string_lossy().to_lowercase();
+                    x == "p" || x.starts_with("mex")
+                })
+        })
+    })
 }
 
 /// Whether the file of `entity` is directly in a `+package` folder.
@@ -534,6 +560,26 @@ mod facts_tests {
             Some(2)
         );
         assert_eq!(index.function("fc.meth", &from), None);
+    }
+
+    #[test]
+    fn a_p_or_mex_file_next_to_the_function_hides_its_inputs() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("sh_f.m"),
+            "function y = sh_f(a)\ny = a;\nend\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("sh_f.mexa64"), "").unwrap();
+        fs::write(
+            dir.path().join("pl_f.m"),
+            "function y = pl_f(a)\ny = a;\nend\n",
+        )
+        .unwrap();
+        let index = index_in(dir.path());
+        let from = dir.path().join("user.m");
+        assert_eq!(index.function("sh_f", &from), None);
+        assert_eq!(index.function("pl_f", &from).unwrap().max_inputs, Some(1));
     }
 
     #[test]

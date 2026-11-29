@@ -113,12 +113,15 @@ pub(crate) fn run(config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>)
     // A function on the search path that takes no input, when the file does not define or
     // use the name as a variable.
     // The answer is kept per name: the same name is looked up once, not at every use.
+    let project = ctx
+        .project
+        .filter(|_| !crate::monkeyproof::has_import(root, ctx.source));
     let looked_up: RefCell<HashMap<String, bool>> = RefCell::new(HashMap::new());
     let on_path = |name: &str| -> bool {
         if vars.contains(name) || defined.contains(name) {
             return false;
         }
-        let Some(project) = ctx.project else {
+        let Some(project) = project else {
             return false;
         };
         *looked_up
@@ -131,7 +134,7 @@ pub(crate) fn run(config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>)
             })
     };
     let is_known = |name: &str| known.contains(name) || on_path(name);
-    if known.is_empty() && ctx.project.is_none() {
+    if known.is_empty() && project.is_none() {
         return;
     }
     let message = |name: &str| format!("Add empty parentheses to the call of {name}.");
@@ -239,6 +242,12 @@ mod project_tests {
     #[test]
     fn a_variable_of_that_name_is_not_a_call() {
         let source = "tick_now = 4;\nx = tick_now * 2;\n";
+        assert!(check_with_project(run, source, &project("tick_now", Some(0))).is_empty());
+    }
+
+    #[test]
+    fn a_file_with_an_import_is_not_looked_up_on_the_path() {
+        let source = "import other.*\nx = tick_now * 2;\n";
         assert!(check_with_project(run, source, &project("tick_now", Some(0))).is_empty());
     }
 

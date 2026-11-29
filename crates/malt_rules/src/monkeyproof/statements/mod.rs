@@ -101,8 +101,8 @@
 //! - `MP_STAT_3` trusts a name only when it is on the list, defined in the file, or (with the
 //!   path index on) a function file on the search path that takes no input, and never when
 //!   the file also uses it as a variable. Constants such as `pi`, `eps`, `Inf` and `NaN`
-//!   are values, not calls. A name that an `import` brings in, and a function that a `.p` or
-//!   MEX file of the same name may take over, are not told apart.
+//!   are values, not calls. A file with an `import` is not looked up on the path, and neither is a
+//!   function that has a `.p` or MEX file next to it.
 //! - `MP_STAT_5` leaves out an `if` whose body only errors or returns, and an `if` that
 //!   tests `nargin`, `nargout`, `exist`, or a predicate on an input of the function. An
 //!   `if` with an `elseif` is reported by `MP_STAT_24` only.

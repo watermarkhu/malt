@@ -53,6 +53,25 @@ pub mod statements;
 /// The standard defines level 1 as certainly a programming error, 2 as very likely one,
 /// 3 to 5 as pitfalls and design issues, 6 to 10 as portability, comment, naming and style
 /// issues.
+/// Whether the file has an `import` (`import pkg.*`, `import('pkg.fn')`). An import can bring any
+/// name into scope, so the checks that look names up on the search path leave such a file alone.
+pub(crate) fn has_import(root: tree_sitter::Node, source: &str) -> bool {
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        let name = match node.kind() {
+            "command" => node.child(0).filter(|n| n.kind() == "command_name"),
+            "function_call" => node.child_by_field_name("name"),
+            _ => None,
+        };
+        if name.is_some_and(|n| source[n.byte_range()].trim() == "import") {
+            return true;
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    false
+}
+
 pub(crate) fn severity_of(level: u8) -> Severity {
     match level {
         0..=2 => Severity::Error,

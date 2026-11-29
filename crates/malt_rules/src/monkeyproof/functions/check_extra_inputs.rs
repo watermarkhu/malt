@@ -9,9 +9,9 @@
 //! `Repeating` entry in their `arguments` block, a name defined more than once in the
 //! file, a name that is a variable where it is called, and calls with a comma-separated
 //! list argument such as `c{:}` whose length is unknown. Without the path index, calls
-//! to functions in other files are not checked, and with it constructors, methods called on
-//! an object, names that an `import` brings in and names that a `.p` or MEX file may take
-//! over are not either. MATLAB's Code Analyzer reports some of these calls too; the set
+//! to functions in other files are not checked, and with it constructors and methods called
+//! on an object are not either. A file with an `import`, and a function with a `.p` or MEX
+//! file next to it, are never looked up. MATLAB's Code Analyzer reports some of these calls too; the set
 //! is off by default, so that overlap is harmless.
 
 use std::cell::RefCell;
@@ -48,7 +48,10 @@ pub(crate) fn run(_config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>
     );
     plain.retain(|_, defs| defs.len() == 1);
     statics.retain(|_, defs| defs.len() == 1);
-    if plain.is_empty() && statics.is_empty() && ctx.project.is_none() {
+    let project = ctx
+        .project
+        .filter(|_| !crate::monkeyproof::has_import(root, ctx.source));
+    if plain.is_empty() && statics.is_empty() && project.is_none() {
         return;
     }
     let file_names: HashSet<&str> = functions(root)
@@ -65,7 +68,7 @@ pub(crate) fn run(_config: &Config, ctx: &FileContext, out: &mut Vec<Diagnostic>
             class_name,
             table: &table,
             file_names: &file_names,
-            project: ctx.project,
+            project,
             file: ctx.file_path,
             on_path: RefCell::new(HashMap::new()),
         },
@@ -403,6 +406,13 @@ mod project_tests {
         let source =
             "function p(pkg)\nx = pkg.fn(1, 2);\nend\nfunction q()\ny = pkg2.fn(1, 2).x;\nend\n";
         let facts = project(vec![("pkg.fn", Some(1)), ("pkg2.fn", Some(1))]);
+        assert!(check_with_project(run, source, &facts).is_empty());
+    }
+
+    #[test]
+    fn a_file_with_an_import_is_not_looked_up_on_the_path() {
+        let source = "import other.*\nfunction p()\nx = helper(1, 2);\nend\n";
+        let facts = project(vec![("helper", Some(1))]);
         assert!(check_with_project(run, source, &facts).is_empty());
     }
 

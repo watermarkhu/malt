@@ -101,8 +101,9 @@
 //!   files on the search path (`helper(...)`) and of package functions (`pkg.fn(...)`,
 //!   `pkg.sub.fn(...)`), unless the file defines the name or uses it as a variable.
 //!   Functions with `varargin` or name-value arguments are skipped, and so are calls with a
-//!   `c{:}` argument. Not covered: constructors, methods called on an object, a name that an
-//!   `import` brings in, and a name that a `.p` or MEX file of the same name may take over.
+//!   `c{:}` argument. A file with an `import` is not looked up on the path, and neither is a function that
+//!   has a `.p` or MEX file next to it. Not covered: constructors and methods called on an
+//!   object.
 //!   MATLAB's own Code Analyzer reports some of the same calls.
 //! - MP_FCNS_23 needs the path index. It reports a property that the file declares when a
 //!   superclass on the search path declares one of that name, unless the inherited one is
