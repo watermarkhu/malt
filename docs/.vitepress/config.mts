@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitepress'
+import { diffLines, maltOutput } from './highlight'
 import { codeTitles } from './plugins/code-titles'
 
 const cratesIconSvg =
@@ -16,6 +17,8 @@ export default defineConfig({
   head: [['link', { rel: 'icon', type: 'image/png', href: '/malt/favicon.png' }]],
 
   markdown: {
+    languages: [maltOutput],
+    codeTransformers: [diffLines],
     config: (md) => {
       codeTitles(md)
     },
@@ -57,7 +60,7 @@ export default defineConfig({
             { text: 'Editor Integration', link: '/usage/editors' },
             { text: 'CI/CD', link: '/usage/ci-cd' },
             { text: 'GitHub Action', link: '/usage/github-action' },
-            { text: 'pre-commit and prek', link: '/usage/pre-commit' },
+            { text: 'pre-commit, prek and hk', link: '/usage/pre-commit' },
             { text: 'WebAssembly & npm', link: '/usage/wasm' },
           ],
         },

@@ -2,8 +2,10 @@
 # See https://watermarkhu.nl/malt/usage/pre-commit for how to use them.
 #
 # `language: python` installs this repository, which builds the `malt` binary with maturin,
-# so the first run needs a Rust toolchain. Without one, use a local hook that installs the
-# wheel from PyPI instead; the page above shows both.
+# so the first run needs a Rust toolchain. The `-system` hooks run the `malt` that is on the
+# PATH (`uv tool install malt`) and build nothing.
+#
+# hk (https://hk.jdx.dev) does not read this file; the page above has a step for `hk.pkl`.
 
 - id: malt
   name: malt
@@ -19,6 +21,24 @@
   description: Lint MATLAB code with malt and apply its safe fixes
   entry: malt --fix
   language: python
+  types: [file]
+  files: '\.m$'
+  minimum_pre_commit_version: '3.0.0'
+
+- id: malt-system
+  name: malt
+  description: Lint MATLAB code with the malt on the PATH
+  entry: malt
+  language: system
+  types: [file]
+  files: '\.m$'
+  minimum_pre_commit_version: '3.0.0'
+
+- id: malt-fix-system
+  name: malt (fix)
+  description: Lint MATLAB code with the malt on the PATH and apply its safe fixes
+  entry: malt --fix
+  language: system
   types: [file]
   files: '\.m$'
   minimum_pre_commit_version: '3.0.0'

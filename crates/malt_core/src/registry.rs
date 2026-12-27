@@ -28,7 +28,8 @@ pub struct RuleRegistry {
     node_type_index: HashMap<&'static str, Vec<usize>>,
     /// Indices of rules that implement file-level checking.
     file_check_indices: Vec<usize>,
-    /// Per-check settings from the config, keyed by check ID (see [`CheckSetting`]).
+    /// Per-check settings, keyed by check ID (see [`CheckSetting`]): those of the MATLAB
+    /// configuration file, and the `[lint.rules]` entries. They win over `overrides`.
     check_settings: HashMap<String, CheckSetting>,
 }
 
@@ -60,13 +61,27 @@ impl RuleRegistry {
             }
         }
 
+        // A `[lint.rules]` entry may name a check instead of an engine. The settings of
+        // the MATLAB file keep their severity; a check that either file turns off is off.
+        let mut check_settings = config.check_settings.clone();
+        for (id, rule) in &config.rules {
+            if rule.enabled && rule.severity.is_none() {
+                continue;
+            }
+            let setting = check_settings.entry(id.clone()).or_default();
+            setting.severity = setting.severity.or(rule.severity);
+            if !rule.enabled {
+                setting.enabled = Some(false);
+            }
+        }
+
         Self {
             rules,
             overrides,
             defaults,
             node_type_index,
             file_check_indices,
-            check_settings: config.check_settings.clone(),
+            check_settings,
         }
     }
 

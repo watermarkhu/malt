@@ -1,76 +1,184 @@
 ---
-layout: home
-
-hero:
-  name: malt
-  text: An ultra-fast, extensible linter for MATLAB, written in Rust
-  image:
-    src: /logo.png
-    alt: malt
-  tagline: Single-pass AST traversal powered by tree-sitter. Under its default configuration it reports what MATLAB R2026b's Code Analyzer reports. It has 2692 checks, each verified against fixtures, and lints thousands of files in milliseconds.
-  actions:
-    - theme: brand
-      text: Quick Start
-      link: /getting-started/quickstart
-    - theme: alt
-      text: Rules Reference
-      link: /rules
-    - theme: alt
-      text: How it's verified
-      link: /verification
-    - theme: alt
-      text: Playground
-      link: /playground
-
-features:
-  - title: Built for speed
-    details: Single-pass AST traversal using tree-sitter. Lint thousands of files in milliseconds.
-    icon: ⚡
-  - title: Verified against MATLAB
-    details: Nearly 800 fixtures with recorded R2026b expectations, live checkcode parity in CI and compared message text. The docs say which parts are verified and which are best-effort.
-    icon: ✅
-    link: /verification
-  - title: Auto-fix support
-    details: Run malt --fix to apply safe fixes. Add --unsafe-fixes for rewrites that may change behaviour.
-    icon: 🔧
-  - title: Configurable
-    details: TOML-based configuration, per-rule parameters, presets, and MATLAB's own codeAnalyzerConfiguration.json.
-    icon: ⚙️
+layout: page
+sidebar: false
+title: An ultra-fast linter for MATLAB
+description: malt finds bugs, unused code and slow patterns in MATLAB code and fixes what it can. It is written in Rust, needs no MATLAB, and reports what MATLAB R2026b's Code Analyzer reports.
 ---
 
-## Quick Start
+<!--
+The page is drawn by .vitepress/theme/components/HomePage.vue, and the code blocks below fill its slots.
+.vitepress/home.data.ts reads the findings of the demo:output block to mark them in the demo:input block.
 
-```bash
-# Install (prebuilt wheels on PyPI)
-uv tool install malt
+The blocks are real output. When a message or the output format changes, save demo:input as analyze.m and rerun:
 
-# Lint MATLAB files
-malt path/to/file.m
+  demo:output  malt analyze.m
+  fix, diff    malt --fix analyze.m (its first line only), then the diff of the file
+  blocked, passed
+               git commit with the malt-fix hook, on a file with one finding that --fix
+               repairs and one that it does not; then again after removing the unused line (the dots are shortened)
+  config       malt analyze.m, with the TOML block as .malt.toml
+-->
 
-# Auto-fix issues
-malt --fix path/to/file.m
+<HomePage>
+<template v-slot:source>
+
+<!-- demo:input -->
+```matlab
+function out = analyze(data, mode)
+total = 0
+for k = 1:length(data)
+    out(k) = str2num(data{k});
+end
+[m, idx] = max(out);
+if isempty(find(out > 0))
+    disp(sprintf('peak: %g', m));
+end
+if strcmp(class(mode), 'char') & m > 1
+    out = [m];
+end
+end
 ```
 
-## Example Output
+</template>
+<template v-slot:output>
 
-```text
-src/compute.m:2:5 [I] NOPTS: Add a semicolon after the statement to hide the output (in a script).
-src/compute.m:4:5 [I] NOPTS: Add a semicolon after the statement to hide the output (in a script).
+<!-- demo:output -->
+```malt-output
+analyze.m:2:1 [W] NASGU: Value assigned to variable might be unused.
+analyze.m:2:7 [I] NOPRT: Add a semicolon after the statement to hide the output (in a function).
+analyze.m:4:5 [I] AGROW: Variable appears to change size on every loop iteration. Consider preallocating for speed.
+analyze.m:4:14 [I] ST2NM: If you are operating on scalar values, consider using 'str2double' for faster performance.
+analyze.m:6:5 [W] ASGLU: Value assigned to variable might be unused. Consider replacing the variable with ~ instead.
+analyze.m:7:4 [I] EFIND: To improve performance, replace ISEMPTY(FIND(X)) with ISEMPTY(FIND( X, 1 )).
+analyze.m:8:5 [I] DSPSP: 'disp(sprintf(...))' can usually be replaced by 'fprintf(...\n)'.
+analyze.m:10:4 [I] ISCHR: Use ISCHAR instead of comparing the class to 'char'.
+analyze.m:11:11 [I] NBRAK2: Use of brackets [] is unnecessary.
 
-Found 2 issues in 1 file.
+Found 9 issues in 1 file.
+5 fixable with the `--fix` option.
+2 more with `--fix --unsafe-fixes` (these may change behaviour).
 ```
 
-## Design Principles
+</template>
+<template v-slot:fix>
 
-malt walks the syntax tree once. Rules subscribe to node types, and the registry dispatches each node to its subscribers with an O(1) lookup. Parsing uses `tree-sitter-matlab`, which is incremental and tolerates syntax errors.
+```malt-output
+Fixed 5 issues in analyze.m
+```
 
-The code is split into three crates: `malt_core` (the engine), `malt_rules` (the rules) and `malt_cli` (the command line). The architecture follows [ruff](https://github.com/astral-sh/ruff) and [rumdl](https://github.com/rvben/rumdl).
+</template>
+<template v-slot:diff>
 
-## Next Steps
+```diff
+--- a/analyze.m
++++ b/analyze.m
+@@ -1,13 +1,13 @@
+ function out = analyze(data, mode)
+-total = 0
++total = 0;
+ for k = 1:length(data)
+     out(k) = str2num(data{k});
+ end
+-[m, idx] = max(out);
++[m, ~] = max(out);
+ if isempty(find(out > 0))
+-    disp(sprintf('peak: %g', m));
++    fprintf('peak: %g\n', m);
+ end
+-if strcmp(class(mode), 'char') & m > 1
+-    out = [m];
++if ischar(mode) & m > 1
++    out = m;
+ end
+ end
+```
 
-- [Installation](getting-started/installation.md): build and install malt from source
-- [Quick Start](getting-started/quickstart.md): lint your first file
-- [Rules Reference](rules.md): every rule
-- [Configuration](configuration.md): the `.malt.toml` options
-- [How malt is verified](verification.md): the conformance suite, and what is verified or best-effort
-- [Migration note](migration.md): breaking changes if you used an earlier malt
+</template>
+<template v-slot:config>
+
+```toml
+[lint]
+extend_exclude = ["generated/"]
+
+[lint.categories]
+performance = "off"
+
+[lint.rules]
+UNUSED_ENGINE = "error"
+NOPRT = "off"
+```
+
+</template>
+<template v-slot:configured>
+
+```malt-output
+analyze.m:2:1 [E] NASGU: Value assigned to variable might be unused.
+analyze.m:6:5 [E] ASGLU: Value assigned to variable might be unused. Consider replacing the variable with ~ instead.
+analyze.m:8:5 [I] DSPSP: 'disp(sprintf(...))' can usually be replaced by 'fprintf(...\n)'.
+analyze.m:10:4 [I] ISCHR: Use ISCHAR instead of comparing the class to 'char'.
+analyze.m:11:11 [I] NBRAK2: Use of brackets [] is unnecessary.
+
+Found 5 issues in 1 file.
+4 fixable with the `--fix` option.
+```
+
+</template>
+<template v-slot:blocked>
+
+```malt-output
+malt (fix).......................Failed
+- hook id: malt-fix
+- exit code: 1
+- files were modified by this hook
+
+Fixed 1 issue in average.m
+average.m:2:1 [W] NASGU: Value assigned to variable might be unused.
+
+Found 1 issue in 1 file.
+```
+
+</template>
+<template v-slot:passed>
+
+```malt-output
+malt (fix).......................Passed
+```
+
+</template>
+<template v-slot:ci>
+
+```yaml
+name: Lint MATLAB
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: watermarkhu/malt@v0
+        with:
+          fail-on: warning
+```
+
+</template>
+<template v-slot:index>
+
+```python
+from malt_index import PathsCollection
+
+paths = PathsCollection(["src"])
+fn = paths["signal.smooth"]
+
+fn.docstring
+# 'Smooth a signal with a moving mean.'
+
+[(a.name, a.type, a.default) for a in fn.arguments]
+# [('x', 'double', None), ('window', 'double', '5')]
+```
+
+</template>
+</HomePage>

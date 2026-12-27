@@ -2,11 +2,34 @@
 icon: lucide/git-commit-horizontal
 ---
 
-# pre-commit and prek
+# pre-commit, prek and hk
 
-malt ships hooks for [pre-commit](https://pre-commit.com) and [prek](https://prek.j178.dev), a faster drop-in replacement that reads the same configuration. A hook lints the MATLAB files you are about to commit, and fails the commit when it finds something.
+malt ships hooks for [pre-commit](https://pre-commit.com) and [prek](https://prek.j178.dev), a faster drop-in replacement that reads the same configuration, and runs as a step of [hk](#hk). A hook lints the MATLAB files you are about to commit, and fails the commit when it finds something.
 
-Both tools read a `.pre-commit-config.yaml`. prek also reads a `prek.toml`, with the same structure in TOML. Each example below is given in both formats, and you need only one.
+pre-commit and prek both read a `.pre-commit-config.yaml`. prek also reads a `prek.toml`, with the same structure in TOML. Each example below is given in both formats, and you need only one.
+
+## Why lint before every commit
+
+It always paid to catch a mistake before it is committed. With coding agents it matters more:
+
+- Volume. An agent writes code faster than a person can read it. A linter reads every line, every time.
+- Instructions are not enforcement. An agent can overlook "run the linter" in a prompt or an `AGENTS.md`, for example when its context gets long. The hook runs because git runs it.
+- Feedback the agent can use. A blocked commit prints the file, the line, the check ID and the reason. The agent reads that, fixes the code and commits again, before you have to look at it.
+- The same answer every time. The linter does not depend on the model or the prompt, and `malt-fix` repairs mechanical findings without a model call.
+- Nothing to build on. A bad pattern that is committed becomes an example for the next change, by a person or an agent.
+
+A linter does not judge whether the code does what you asked. Tests and review are still needed; the hook leaves them the questions that need judgement.
+
+::: tip Back the hook up in CI
+
+`git commit --no-verify` skips every hook, and an agent can use it too. Tell your agents not to, and run malt in CI as a required check, for example with the [GitHub Action](github-action.md).
+
+```md title="AGENTS.md"
+- A pre-commit hook runs malt. When it blocks a commit, fix the findings, stage the files and commit again.
+- Never use `git commit --no-verify`, and do not silence a finding with `%#ok` without saying why.
+```
+
+:::
 
 ## The hooks
 
@@ -14,6 +37,10 @@ Both tools read a `.pre-commit-config.yaml`. prek also reads a `prek.toml`, with
 | ---- | ------------ |
 | `malt` | Lints the staged `.m` files and fails on findings |
 | `malt-fix` | Lints them, applies the safe fixes, and fails when files changed or findings remain |
+| `malt-system` | As `malt`, with the malt on your `PATH`. Nothing is compiled |
+| `malt-fix-system` | As `malt-fix`, with the malt on your `PATH` |
+
+The `-system` hooks come with the first release after 0.4.0.
 
 The hooks are defined in the `.pre-commit-hooks.yaml` of the [malt repository](https://github.com/watermarkhu/malt). Pin `rev` to a release tag; the latest is on the [releases page](https://github.com/watermarkhu/malt/releases).
 
@@ -45,7 +72,9 @@ pre-commit run --all-files    # or: prek run --all-files
 
 ::: warning The first run builds malt
 
-The hook installs the malt repository as a Python package, which compiles the `malt` binary with maturin. That needs a Rust toolchain and takes a few minutes the first time; the result is cached. If you have no Rust toolchain, or want a faster setup, use the [local hook](#without-a-rust-toolchain) below.
+The hook installs the malt repository as a Python package, which compiles the `malt` binary with maturin. That needs a Rust toolchain and takes a few minutes the first time; the result is cached. If you have no Rust toolchain, or want a faster setup, use one of the ways [without a Rust toolchain](#without-a-rust-toolchain) below.
+
+When `cargo` comes from mise, the build stops with "Config files in … are not trusted", because the hook builds in a fresh clone that holds malt's own `.mise.toml`. Use a way without a Rust toolchain in that case too.
 
 :::
 
@@ -80,7 +109,9 @@ Note that `--unsafe-fixes` also needs `--fix`, which `malt-fix` already passes. 
 
 ## Without a Rust toolchain
 
-A local hook installs the prebuilt wheel from PyPI, so nothing is compiled. Pin the version of malt in `additional_dependencies`:
+With malt installed (`uv tool install malt`), use the `malt-system` or `malt-fix-system` hook. The version is the one on your `PATH`, not the `rev` of the hook.
+
+To pin the version in the configuration instead, let a local hook install the prebuilt wheel from PyPI. Pin the version of malt in `additional_dependencies`:
 
 ::: code-group
 
@@ -112,8 +143,6 @@ files = '\.m$'
 ```
 
 :::
-
-If malt is already installed (with `pipx`, `uv tool` or `cargo`), `language: system` uses it as it is, and the version is the one on your `PATH`.
 
 ## Configuring malt
 
@@ -192,7 +221,56 @@ always_run = true
 
 malt then lints the current folder and everything below it, as `malt` without a path does.
 
+## hk
+
+[hk](https://hk.jdx.dev) reads an `hk.pkl` and does not use the hooks above. It runs the `malt` on the `PATH`, which [mise](https://mise.jdx.dev) can install and pin for everyone who works on the project:
+
+```bash
+mise use hk@2.14.0 pipx:malt@0.4.0
+```
+
+Add malt as a step:
+
+```text title="hk.pkl"
+amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+
+local malt = new Step {
+    glob = "**/*.m"
+    check = "malt {{files}}"
+    fix = "malt --fix {{files}}"
+    output_summary = "stdout"  // malt prints its findings there
+}
+
+hooks {
+    ["pre-commit"] {
+        fix = true
+        stash = "git"
+        steps { ["malt"] = malt }
+    }
+    ["check"] {
+        steps { ["malt"] = malt }
+    }
+    ["fix"] {
+        fix = true
+        steps { ["malt"] = malt }
+    }
+}
+```
+
+Then install the git hook and try it on the whole repository:
+
+```bash
+hk install --mise
+hk check --all
+```
+
+With `fix = true`, hk stages what malt fixed and the commit goes on. It is blocked only when findings remain. pre-commit and prek stop in both cases. Leave `fix = true` out of `["pre-commit"]` to only check.
+
+hk names the files on the command line too, so [`force_exclude`](#excluded-files) applies here as well.
+
 ## Keeping the version up to date
+
+For pre-commit and prek:
 
 ```bash
 pre-commit autoupdate    # or: prek update

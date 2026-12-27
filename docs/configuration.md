@@ -65,7 +65,7 @@ Discovery and precedence, first match wins:
 3. `resources/codeAnalyzerConfiguration.json` in the working directory.
 4. The defaults (`mathworks` preset).
 
-The layering is per key: a `[lint.rules]` or `[lint.categories]` entry in the TOML replaces the JSON's entry for the same rule or category. The check settings of the JSON (`enabled` and `severity` of a check ID) are not changed by the TOML, so a check the JSON disables stays disabled. `--preset` still overrides the preset.
+The layering is per key: a `[lint.rules]` or `[lint.categories]` entry in the TOML replaces the JSON's entry for the same rule or category. The check settings of the JSON stay in force: where the JSON gives a check ID a `severity`, that one applies and not the TOML's, and a check that either file turns off is off. `--preset` still overrides the preset.
 
 ```toml title=".malt.toml"
 [lint]
@@ -321,9 +321,11 @@ formatting = "info"            # All formatting rules are informational
 
 ## `[lint.rules]` Section
 
-Configure individual rules. Each key is a rule ID. Values can be either a severity shorthand (string) or a full configuration table.
+Configure individual rules. Each key is a rule ID: an engine, or one check of an engine. Values can be either a severity shorthand (string) or a full configuration table.
 
-Most rule *engines* are registered under their engine ID (e.g. `GOOD_PRACTICES_ENGINE`, `LANGUAGE_SPEC_ENGINE`, `COMPAT`), and each engine exposes its individual check IDs through its parameters. See Per-Engine Parameters below.
+Most rule *engines* are registered under their engine ID (e.g. `GOOD_PRACTICES_ENGINE`, `LANGUAGE_SPEC_ENGINE`, `COMPAT`), and each engine reports several check IDs. A setting for a check ID (`AGROW`, `NASGU`) applies to that check only and wins over the setting of its engine and its category. It changes or drops the findings of a check that runs; a severity does not turn on an engine or category that is off. Parameters go under the engine ID, see Per-Engine Parameters below.
+
+Findings that say malt could not analyze a file (such as `NOFIL`, `RDERR`, `NOSPC` and `MALT_TOO_BIG`) are not changed by a check ID setting.
 
 ### Severity Shorthand
 

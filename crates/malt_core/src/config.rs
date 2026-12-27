@@ -13,6 +13,7 @@
 //! [lint.rules]
 //! M001 = "warn"           # shorthand: set severity
 //! M002 = "off"            # disable a rule
+//!                         # (a key is an engine ID or the ID of one check)
 //!
 //! [lint.rules.M003]       # full table: severity + rule-specific params
 //! severity = "error"
@@ -198,7 +199,8 @@ impl Default for RuleConfig {
     }
 }
 
-/// A setting for one check ID, from a MATLAB Code Analyzer configuration file.
+/// A setting for one check ID, from a MATLAB Code Analyzer configuration file or a
+/// `[lint.rules]` entry (the registry merges the two).
 ///
 /// The linter drops the findings of a check whose `enabled` is `Some(false)` and
 /// gives the others the `severity` when it is set. Unlike [`RuleConfig`], which is

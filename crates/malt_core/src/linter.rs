@@ -195,7 +195,8 @@ fn statement_span(source: &str, pos: usize) -> Range<usize> {
 ///
 /// Each diagnostic carries the severity its check assigned. When the user
 /// configured a severity for the rule (per rule or per category), the linter
-/// stamps that override onto the rule's diagnostics before returning.
+/// stamps that override onto the rule's diagnostics before returning. A setting
+/// for the check ID itself wins (see [`RuleRegistry::apply_check_settings`]).
 ///
 /// # Inline Suppression
 ///
@@ -457,7 +458,7 @@ impl Linter {
         // parse messages for the file (probed: NOPTS and NASGU vanish, SEPEX and SYNER stay).
         drop_checks_after_eofer(&mut diagnostics, source);
 
-        // Per-check settings of a MATLAB configuration file, before the message limit
+        // Per-check settings (`[lint.rules]` or a MATLAB file), before the message limit
         // counts the findings (MATLAB counts only the messages it reports).
         self.registry.apply_check_settings(&mut diagnostics);
 
@@ -498,6 +499,8 @@ impl Linter {
                     .filter(|d| !suppressions.is_file_wide(d.rule_id)),
             );
             diagnostics.extend(unknown);
+            // MSNU and MSNE are checks with settings too.
+            self.registry.apply_check_settings(&mut diagnostics);
         }
 
         // Step 5: Sort by position for deterministic output

@@ -45,7 +45,7 @@ The `malt-wasm` package is built with `wasm-pack`. Development tools are managed
 by [mise](https://mise.jdx.dev/):
 
 ```bash
-mise install          # install wasm-pack, node, clang
+mise install          # install wasm-pack, node
 mise run setup-wasi   # download the WASI SDK (compiles the tree-sitter C parser)
 mise run build-wasm   # produce crates/malt_wasm/pkg (the npm package contents)
 mise run test-wasm    # run the host-side binding tests

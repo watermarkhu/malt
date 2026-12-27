@@ -15,9 +15,6 @@ bun = "latest"
 uv = "latest"
 # jq assembles the npm package.json (see the build-wasm task).
 jq = "latest"
-# Clang C compiler — required to compile the tree-sitter-matlab C parser for
-# the wasm32 target (the `cc` crate uses it as `CC` when building wasm).
-clang = "22.1.8"
 pinact = "latest"
 # Git hooks via hk (pinned; Renovate updates). Runs through `mise x` so every
 # contributor gets the pinned tools on PATH without activating mise.
@@ -28,12 +25,9 @@ hk = "2.19.0"
 rumdl = "latest"
 jactionlint = "latest"
 shellcheck = "latest"
+arbitre = "latest"
 
 [env]
-# Ensure the wasm build uses clang for the tree-sitter C parser and finds the
-# wasi sysroot headers. tree-sitter's C runtime is guarded by `__wasi__`, so we
-# define it for the wasm32-unknown-unknown target to skip the `dup` branch.
-WASI_SDK = ".tools/wasi-sdk-33.0-x86_64-linux"
 # Wrap hk hooks with `mise x` so tools are on PATH for everyone.
 HK_MISE = 1
 
@@ -49,7 +43,15 @@ run = "hk run pre-commit"
 description = "Build the browser/npm wasm package (crates/malt_wasm/pkg), ready to publish"
 run = """
 rustup target add wasm32-unknown-unknown 2>/dev/null || true
-export WASI_SDK="$PWD/${WASI_SDK}"
+case "$(uname -m)" in
+  x86_64|amd64) WASI_ARCH=x86_64 ;;
+  aarch64|arm64) WASI_ARCH=arm64 ;;
+  *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+export WASI_SDK="$PWD/.tools/wasi-sdk-33.0-${WASI_ARCH}-linux"
+# Compile the tree-sitter C parser with the WASI SDK's clang and sysroot.
+# tree-sitter's C runtime is guarded by `__wasi__`, so define it for the
+# wasm32-unknown-unknown target to skip the `dup` branch.
 export CC_wasm32_unknown_unknown="$WASI_SDK/bin/clang"
 export CFLAGS_wasm32_unknown_unknown="-isystem $WASI_SDK/share/wasi-sysroot/include/wasm32-wasip1 -D__wasi__"
 # Newer rustc no longer passes --allow-undefined to the wasm linker. tree-sitter's
@@ -73,13 +75,19 @@ test "$(jq -r .name crates/malt_wasm/pkg/package.json)" = "malt-wasm"
 [tasks.setup-wasi]
 description = "Download the WASI SDK (needed to compile the tree-sitter C parser for wasm32)"
 run = """
+case "$(uname -m)" in
+  x86_64|amd64) WASI_ARCH=x86_64 ;;
+  aarch64|arm64) WASI_ARCH=arm64 ;;
+  *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+WASI_SDK=".tools/wasi-sdk-33.0-${WASI_ARCH}-linux"
 mkdir -p .tools
-if [ ! -d .tools/wasi-sdk-33.0-x86_64-linux ]; then
-  curl -sL -o .tools/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.tar.gz
+if [ ! -d "$WASI_SDK" ]; then
+  curl -sL -o .tools/wasi-sdk.tar.gz "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-${WASI_ARCH}-linux.tar.gz"
   tar xzf .tools/wasi-sdk.tar.gz -C .tools
   rm .tools/wasi-sdk.tar.gz
 fi
-echo "wasi-sdk ready at .tools/wasi-sdk-33.0-x86_64-linux"
+echo "wasi-sdk ready at $WASI_SDK"
 """
 
 [tasks.test-wasm]

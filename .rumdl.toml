@@ -29,7 +29,7 @@ exclude = [
     ".agents",
 ]
 
-# - docs/index.md is a VitePress `layout: home` page with no H1.
+# - docs/index.md is drawn by HomePage.vue, which has the H1.
 # - docs/playground.md uses intentional inline HTML/CSS/JS.
 [per-file-ignores]
 "docs/index.md" = ["MD041"]
