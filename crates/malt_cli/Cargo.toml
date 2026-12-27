@@ -19,6 +19,7 @@ path = "src/main.rs"
 malt-core.workspace = true
 malt-rules.workspace = true
 malt-index.workspace = true
+toml.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 ignore.workspace = true

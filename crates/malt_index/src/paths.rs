@@ -29,6 +29,10 @@ use crate::error::IndexError;
 /// The configuration file read from the working directory.
 pub const CONFIG_FILE: &str = ".malt.toml";
 
+/// The MATLAB project file, whose `[user.malt.index]` table is read too. See
+/// <https://www.mathworks.com/help/matlab/matlab_prog/toml-format-for-matlab-projects.html>.
+pub const MATLAB_PROJECT_FILE: &str = "matlab.toml";
+
 /// The `[index]` table of `.malt.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -52,21 +56,88 @@ fn parse(content: &str) -> Result<PathConfig, toml::de::Error> {
     Ok(toml::from_str::<ConfigFile>(content)?.index)
 }
 
+/// The `[user.malt.index]` table of a `matlab.toml`: `None` when the file has none. It is
+/// a value, not a table, when the file says so; reading it as a [`PathConfig`] then fails.
+fn project_index(content: &str) -> Result<Option<toml::Value>, toml::de::Error> {
+    let file: toml::Table = toml::from_str(content)?;
+    let section = file.get("user").and_then(|user| user.get("malt"));
+    Ok(section.and_then(|malt| malt.get("index")).cloned())
+}
+
+/// The content of a file, or `None` when it does not exist.
+fn read_if_present(path: &Path) -> Result<Option<String>, IndexError> {
+    match fs::read_to_string(path) {
+        Ok(content) => Ok(Some(content)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(IndexError::io(path, &err)),
+    }
+}
+
 impl PathConfig {
     /// Parse the `[index]` table of a `.malt.toml`'s content. Other tables are ignored.
     pub fn from_toml(content: &str) -> Result<Self, IndexError> {
         parse(content).map_err(|err| IndexError::Config(err.to_string()))
     }
 
-    /// Read `dir/.malt.toml`. A missing file is the empty configuration.
-    pub fn load(dir: &Path) -> Result<Self, IndexError> {
-        let path = dir.join(CONFIG_FILE);
-        match fs::read_to_string(&path) {
-            Ok(content) => parse(&content)
-                .map_err(|err| IndexError::Config(format!("{}: {err}", path.display()))),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(err) => Err(IndexError::io(&path, &err)),
+    /// Parse the `[user.malt.index]` table of a `matlab.toml`'s content. Without one, the
+    /// configuration is empty.
+    pub fn from_matlab_toml(content: &str) -> Result<Self, IndexError> {
+        let invalid = |err: toml::de::Error| IndexError::ProjectConfig(err.to_string());
+        match project_index(content).map_err(invalid)? {
+            Some(index) => index.try_into().map_err(invalid),
+            None => Ok(Self::default()),
         }
+    }
+
+    /// Read `dir/.malt.toml`, and `[user.malt.index]` in `dir/matlab.toml` for the keys that
+    /// the first leaves out. Missing files are the empty configuration, and so is a
+    /// `matlab.toml` that is not valid TOML: it is MATLAB's file (a warning is logged).
+    pub fn load(dir: &Path) -> Result<Self, IndexError> {
+        let project_path = dir.join(MATLAB_PROJECT_FILE);
+        let project = match read_if_present(&project_path).map(|c| c.map(|c| project_index(&c))) {
+            Ok(Some(Ok(index))) => index,
+            Ok(Some(Err(err))) => {
+                log::warn!(
+                    "{}: not valid TOML: {}",
+                    project_path.display(),
+                    err.message()
+                );
+                None
+            }
+            Ok(None) => None,
+            Err(err) => {
+                log::warn!("{err}");
+                None
+            }
+        };
+        let project_error = |err: toml::de::Error| {
+            IndexError::ProjectConfig(format!("{}: {err}", project_path.display()))
+        };
+
+        let path = dir.join(CONFIG_FILE);
+        let Some(content) = read_if_present(&path)? else {
+            return match project {
+                Some(index) => index.try_into().map_err(project_error),
+                None => Ok(Self::default()),
+            };
+        };
+        let own_error =
+            |err: toml::de::Error| IndexError::Config(format!("{}: {err}", path.display()));
+        let own = parse(&content).map_err(own_error)?;
+        let Some(project) = project else {
+            return Ok(own);
+        };
+        let mut merged: Self = project.try_into().map_err(project_error)?;
+        // Which keys the file sets: the parsed value cannot tell a default from a setting.
+        let file: toml::Table = toml::from_str(&content).map_err(own_error)?;
+        let is_set = |key| file.get("index").and_then(|index| index.get(key)).is_some();
+        if is_set("enabled") {
+            merged.enabled = own.enabled;
+        }
+        if is_set("paths") {
+            merged.paths = own.paths;
+        }
+        Ok(merged)
     }
 }
 

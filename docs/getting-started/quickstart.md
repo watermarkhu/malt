@@ -43,7 +43,7 @@ exclude = ["vendor/**", "test/fixtures/**"]
 NOPTS = "warn"
 ```
 
-malt looks for `.malt.toml` in the current working directory. To use another file, pass it explicitly:
+malt looks for `.malt.toml` in the current working directory. In a MATLAB project with a [`matlab.toml`](https://www.mathworks.com/help/matlab/matlab_prog/toml-format-for-matlab-projects.html), the same settings can go in its `[user.malt]` table instead; see [Configuration](../configuration.md#matlab-toml). To use another file, pass it explicitly:
 
 ```bash
 malt --config path/to/.malt.toml src/compute.m

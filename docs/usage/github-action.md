@@ -18,7 +18,7 @@ jobs:
       - uses: watermarkhu/malt@v0
 ```
 
-Without inputs it lints the whole workspace with the configuration of `.malt.toml` (or the `mathworks` defaults), annotates every finding, writes the job summary, and fails the step when there is an error.
+Without inputs it lints the whole workspace with the configuration of `.malt.toml` or `matlab.toml` (or the `mathworks` defaults), annotates every finding, writes the job summary, and fails the step when there is an error.
 
 ## Inputs
 
@@ -32,7 +32,7 @@ Without inputs it lints the whole workspace with the configuration of `.malt.tom
 | `summary` | `true` | Write the findings to the job summary |
 | `output-json` | empty | Path of a JSON results file (the malt version, the configuration used and the findings). Nothing is written when empty |
 
-The inputs overrule `.malt.toml`; everything else comes from the file. Which files a folder run picks up is set there, with [`include`, `exclude`, `extend_exclude`, `respect_gitignore` and `force_exclude`](../configuration.md#files-and-folders), exactly as for the command line.
+The inputs overrule `.malt.toml`, which in turn is [merged over](../configuration.md#matlab-toml) the `[user.malt]` table of the project's [`matlab.toml`](https://www.mathworks.com/help/matlab/matlab_prog/toml-format-for-matlab-projects.html). Everything else comes from those files. Which files a folder run picks up is set there, with [`include`, `exclude`, `extend_exclude`, `respect_gitignore` and `force_exclude`](../configuration.md#files-and-folders), exactly as for the command line.
 
 ## Outputs
 
@@ -83,10 +83,10 @@ Add the [MonkeyProof coding standard](../monkeyproof.md) on top of the configura
 ## Limits
 
 - Annotations: GitHub shows only the first 10 errors and 10 warnings of a step as annotations. The job summary lists every finding.
-- Workspace: The action runs in the workspace and reads `.malt.toml` from its root. To lint a subfolder, name it in `paths`. A configuration file inside a subfolder is not read.
+- Workspace: The action runs in the workspace and reads `.malt.toml` and `matlab.toml` from its root. To lint a subfolder, name it in `paths`. A configuration file inside a subfolder is not read.
 - The path index (`[index]` in `.malt.toml`) needs the file system and is not available in the WebAssembly build, so checks that read other files report as with the index off.
 - Versions: `@v0` is the moving tag of the latest 0.x release, and `@v0.3.0` is one release. Each release tag carries the bundled action; the `main` branch does not, so do not use `@main`.
 
 ## What it is
 
-The action is a thin shell around the `malt-wasm` package: it passes the inputs and the workspace's files to the same code the command line runs, and writes the result. Finding the files, reading `.malt.toml`, the annotations, the job summary and the results file are the same as for `malt --output github` and `--output-json`. See [Output formats](cli.md#output-formats) for the formats.
+The action is a thin shell around the `malt-wasm` package: it passes the inputs and the workspace's files to the same code the command line runs, and writes the result. Finding the files, reading `.malt.toml` and `matlab.toml`, the annotations, the job summary and the results file are the same as for `malt --output github` and `--output-json`. See [Output formats](cli.md#output-formats) for the formats.

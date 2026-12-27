@@ -29,7 +29,7 @@ pub struct PathIndex {
 }
 
 /// The `[index]` table of the config file `--config` names, or of the working
-/// directory's `.malt.toml` when it names none.
+/// directory's `.malt.toml` and `matlab.toml` when it names none.
 pub fn load_settings(explicit: Option<&Path>) -> Result<PathConfig> {
     match explicit {
         // A MATLAB configuration has no `[index]` table: the index is off.
@@ -43,11 +43,14 @@ pub fn load_settings(explicit: Option<&Path>) -> Result<PathConfig> {
         Some(path) => {
             let content = fs::read_to_string(path)
                 .with_context(|| format!("failed to read config: {}", path.display()))?;
-            PathConfig::from_toml(&content)
-                .with_context(|| format!("failed to parse config: {}", path.display()))
+            let settings = if crate::is_matlab_project(path) {
+                PathConfig::from_matlab_toml(&content)
+            } else {
+                PathConfig::from_toml(&content)
+            };
+            settings.with_context(|| format!("failed to parse config: {}", path.display()))
         }
-        None => PathConfig::load(Path::new("."))
-            .context("failed to read the [index] table of .malt.toml"),
+        None => PathConfig::load(Path::new(".")).context("failed to read the [index] settings"),
     }
 }
 

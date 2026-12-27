@@ -41,6 +41,8 @@ let inherited = index.inherited_members(&class)?;         // not the class's own
 
 The search path can be built from `.malt.toml` rather than listed by hand. `enabled` in the same `[index]` table turns
 the index on for the linter. See [Configuration](../configuration.md#index-section) for the table itself.
+`PathConfig::load` also reads `[user.malt.index]` from a project's [`matlab.toml`](../configuration.md#matlab-toml), for
+the keys that `.malt.toml` leaves out.
 
 ```rust
 use malt_index::{Index, ParserConfig, PathConfig, resolve_paths};
@@ -58,7 +60,8 @@ let (index, warnings) = Index::from_config(&config, &cwd, Some(file), &[], &Pars
   warning.
 - The result is deduplicated and sorted: the file's folder, the extra folders in the order given, then the configured
   folders by path. Missing folders and unmatched patterns are warnings in the returned `Vec<String>`. They never panic.
-  A `.malt.toml` that is not valid TOML, or an invalid `[index]` table, is `IndexError::Config`.
+  A `.malt.toml` that is not valid TOML, or an invalid `[index]` table, is `IndexError::Config`. An invalid
+  `[user.malt.index]` table is `IndexError::ProjectConfig`, and a `matlab.toml` that is not valid TOML is ignored.
 - Globs are matched without the `globset` or `walkdir` crates. Symbolic links are followed when a pattern names them, but
   not while recursing.
 

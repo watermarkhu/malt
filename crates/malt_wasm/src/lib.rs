@@ -189,8 +189,15 @@ mod wasm {
     /// Like [`from_toml_str`], with overrides given as a JSON object that win over the
     /// file: `{"preset": "monkeyproof"}`. An unknown preset or key is an error.
     pub(crate) fn from_toml_with_str(toml: &str, overrides: &str) -> Result<Linter, String> {
-        let mut malt_config =
-            Config::from_toml(toml).map_err(|e| format!("Invalid config: {e}"))?;
+        let config = Config::from_toml(toml).map_err(|e| format!("Invalid config: {e}"))?;
+        from_config_with(config, overrides)
+    }
+
+    /// Like [`from_toml_with_str`], for a configuration that is already resolved.
+    pub(crate) fn from_config_with(
+        mut malt_config: Config,
+        overrides: &str,
+    ) -> Result<Linter, String> {
         let overrides: serde_json::Map<String, serde_json::Value> =
             serde_json::from_str(overrides).map_err(|e| format!("Invalid overrides: {e}"))?;
         for (key, value) in &overrides {
@@ -235,11 +242,6 @@ mod wasm {
         /// The resolved configuration.
         pub(crate) fn config(&self) -> &Config {
             &self.config
-        }
-
-        /// The warnings found while reading the configuration.
-        pub(crate) fn config_warnings(&self) -> &[String] {
-            &self.config_warnings
         }
     }
 

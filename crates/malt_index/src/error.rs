@@ -38,6 +38,9 @@ pub enum IndexError {
     /// The `.malt.toml` is not valid TOML, or its `[index]` table is not valid.
     #[error("invalid .malt.toml: {0}")]
     Config(String),
+    /// A `matlab.toml` is not valid TOML, or its `[user.malt.index]` table is not valid.
+    #[error("invalid [user.malt.index] in matlab.toml: {0}")]
+    ProjectConfig(String),
 }
 
 impl IndexError {

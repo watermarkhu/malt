@@ -22,7 +22,7 @@ malt [OPTIONS] [PATH]...
 | --------------------- | ------------------------------------------------ |
 | `--fix`               | Apply safe automatic fixes, repeating until nothing changes |
 | `--unsafe-fixes`      | With `--fix`: also apply fixes that may change behaviour |
-| `--config <PATH>`     | Path to config file: a `.malt.toml`, or a MATLAB `codeAnalyzerConfiguration.json` (default: `.malt.toml` in CWD, else `resources/codeAnalyzerConfiguration.json` in CWD) |
+| `--config <PATH>`     | Path to config file, used alone: a `.malt.toml`, a `matlab.toml` (its `[user.malt]` table), or a MATLAB `codeAnalyzerConfiguration.json` (default: `.malt.toml` over `matlab.toml` in CWD, else `resources/codeAnalyzerConfiguration.json` in CWD) |
 | `--preset <PRESET>`   | Preset to use (`all`, `mathworks`, `recommended`, `monkeyproof`); overrides `[lint] preset` |
 | `--strict-config`     | Exit with code `2` when the config file has an unknown rule ID or parameter (each is a warning on stderr otherwise) |
 | `--index`             | Use the path index: checks that read the classes on the search path (MCEB) also report the value-class case MATLAB refuses to load. Overrides `[index] enabled` |
@@ -153,17 +153,17 @@ leaves ragged text) are listed there too.
 
 ### Explicit configuration
 
-By default, malt looks for `.malt.toml` in the current working directory, then for MATLAB's `resources/codeAnalyzerConfiguration.json` there. A `.json` file given to `--config` is read as a MATLAB configuration, alone. Override with `--config`:
+By default, malt reads `.malt.toml` and the `[user.malt]` table of the project's [`matlab.toml`](https://www.mathworks.com/help/matlab/matlab_prog/toml-format-for-matlab-projects.html) in the current working directory, [merged](../configuration.md#matlab-toml) with `.malt.toml` on top. Without either, it looks for MATLAB's `resources/codeAnalyzerConfiguration.json` there. Name another file with `--config`. It is used alone, and a `.json` file is read as a MATLAB configuration:
 
 ```bash
 malt --config configs/strict.toml src/**/*.m
 ```
 
-If `--config` is specified and the file does not exist, malt exits with an error. If no `--config` is given and `.malt.toml` is not found, malt uses the `mathworks` preset (see [Configuration](../configuration.md#presets)).
+If `--config` is specified and the file does not exist, malt exits with an error. If no `--config` is given and none of these files is found, malt uses the `mathworks` preset (see [Configuration](../configuration.md#presets)).
 
 ### Path index
 
-`--index` lets some checks use the classes on the MATLAB search path (the working directory, or the `[index] paths` folders, plus the linted file's own folder). Without it, a file is linted on its own, as MATLAB's Code Analyzer does. The folders are read from `[index]` in `--config`, or in `.malt.toml`; see [Configuration](../configuration.md#path-index).
+`--index` lets some checks use the classes on the MATLAB search path (the working directory, or the `[index] paths` folders, plus the linted file's own folder). Without it, a file is linted on its own, as MATLAB's Code Analyzer does. The folders are read from `[index]` in `--config`, or in `.malt.toml` and `matlab.toml`; see [Configuration](../configuration.md#path-index).
 
 ```bash
 malt --index src/**/*.m
@@ -242,7 +242,7 @@ malt --log-level error                    # text lines for errors, the count for
 | --- | ------- |
 | `schema_version` | The layout of the file, `1` today |
 | `malt_version` | The version of malt that ran |
-| `config` | The configuration used: the config files read, `preset`, `experimental`, `inline_suppression`, `include`, `exclude`, `respect_gitignore`, `force_exclude`, `categories`, `rules` with their parameters, and the resolved `limits` |
+| `config` | The configuration used: the config files read (`config_file`, `matlab_project` for a `matlab.toml`, and `matlab_config`), `preset`, `experimental`, `inline_suppression`, `include`, `exclude`, `respect_gitignore`, `force_exclude`, `categories`, `rules` with their parameters, and the resolved `limits` |
 | `files` | The files linted |
 | `summary` | `files_linted`, `files_with_findings`, `findings`, `by_severity` and `by_rule` |
 | `findings` | Each finding: `file`, `line`, `column`, `rule`, `severity`, `message` and `fix` (`null`, `"safe"` or `"unsafe"`) |

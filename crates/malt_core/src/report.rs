@@ -270,6 +270,8 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 pub struct RunInfo<'a> {
     /// The configuration file that was read, if any.
     pub config_file: Option<&'a Path>,
+    /// The MATLAB project file (`matlab.toml`) whose `[user.malt]` table was used, if any.
+    pub matlab_project: Option<&'a Path>,
     /// The MATLAB configuration that was layered in, if any.
     pub matlab_config: Option<&'a Path>,
     /// The files linted, after discovery.
@@ -305,7 +307,7 @@ pub fn results_json(config: &Config, run: &RunInfo, records: &[Record]) -> Value
     json!({
         "schema_version": JSON_SCHEMA_VERSION,
         "malt_version": env!("CARGO_PKG_VERSION"),
-        "config": config_json(config, run.config_file, run.matlab_config),
+        "config": config_json(config, run),
         "files": run.files,
         "summary": {
             "files_linted": run.files.len(),
@@ -320,11 +322,8 @@ pub fn results_json(config: &Config, run: &RunInfo, records: &[Record]) -> Value
 
 /// The configuration of a run as data: the preset, categories, per-rule settings with
 /// their parameters, the limits and the path settings.
-pub fn config_json(
-    config: &Config,
-    config_file: Option<&Path>,
-    matlab_config: Option<&Path>,
-) -> Value {
+pub fn config_json(config: &Config, run: &RunInfo) -> Value {
+    let shown = |path: Option<&Path>| path.map(|p| p.display().to_string());
     let mut categories: Vec<(&str, Value)> = config
         .categories
         .iter()
@@ -349,8 +348,9 @@ pub fn config_json(
     // The limits as they apply to this run: the configured ones, else the defaults.
     let limits = config.limits.resolve(Limits::native());
     json!({
-        "config_file": config_file.map(|p| p.display().to_string()),
-        "matlab_config": matlab_config.map(|p| p.display().to_string()),
+        "config_file": shown(run.config_file),
+        "matlab_project": shown(run.matlab_project),
+        "matlab_config": shown(run.matlab_config),
         "preset": config.preset.name,
         "experimental": config.experimental,
         "inline_suppression": config.inline_suppression,
@@ -462,6 +462,7 @@ mod tests {
         let files = vec!["a.m".to_string()];
         let run = RunInfo {
             config_file: None,
+            matlab_project: None,
             matlab_config: None,
             files: &files,
             files_with_findings: 1,

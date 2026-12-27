@@ -53,7 +53,9 @@ pub(crate) fn index_error(err: IndexError) -> PyErr {
         IndexError::InvalidIdentifier(_) => NameResolutionError::new_err(err.to_string()),
         IndexError::CyclicBase(_) => cyclic_alias_error(err),
         IndexError::Grammar(_) => PyRuntimeError::new_err(err.to_string()),
-        IndexError::Config(_) => PyValueError::new_err(err.to_string()),
+        IndexError::Config(_) | IndexError::ProjectConfig(_) => {
+            PyValueError::new_err(err.to_string())
+        }
     }
 }
 

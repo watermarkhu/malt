@@ -2,19 +2,84 @@
 //!
 //! The action's JavaScript is a thin shell: it hands over the raw inputs and three file
 //! system callbacks (`stat`, `list`, `read`) and writes back what this module returns.
-//! Reading `.malt.toml`, finding the files, linting, filtering by level, formatting the
+//! Reading `.malt.toml` and `matlab.toml`, finding the files, linting, filtering by level, formatting the
 //! annotations, the step summary and the results file, counting, and deciding whether the
 //! step fails all happen here, with the same code as the command line.
 
+use malt_core::config::{
+    matlab_project_section, merge_tables, Config, ConfigError, MATLAB_PROJECT_FILE,
+};
 use malt_core::files::{self, Fs};
 use malt_core::report::{self, Record};
 use malt_core::Severity;
+use malt_rules::config_check::config_warnings;
 use serde::{Deserialize, Serialize};
 
-use crate::wasm::{from_toml_with_str, records_of};
+use crate::wasm::{from_config_with, records_of};
 
 /// The configuration file the action reads, from the root of the workspace.
 const CONFIG_FILE: &str = ".malt.toml";
+
+/// The configuration of a workspace, and where it came from.
+struct ReadConfig {
+    config: Config,
+    /// Whether there is a `.malt.toml`.
+    own: bool,
+    /// Whether there is a `matlab.toml` with a `[user.malt]` table.
+    project: bool,
+    /// The problems found, each with the file it is in.
+    warnings: Vec<(&'static str, String)>,
+}
+
+/// Read `.malt.toml` and the `[user.malt]` table of `matlab.toml`, and merge the first
+/// over the second, as the command line does.
+fn read_config(fs: &dyn Fs) -> Result<ReadConfig, String> {
+    let mut warnings = Vec::new();
+    let mut check = |file: &'static str, config: Result<Config, ConfigError>| {
+        let config = config.map_err(|e| format!("Invalid config: {file}: {e}"))?;
+        warnings.extend(config_warnings(&config).into_iter().map(|w| (file, w)));
+        Ok::<Config, String>(config)
+    };
+
+    let mut project = None;
+    let mut unreadable = None;
+    if let Some(bytes) = fs.read(MATLAB_PROJECT_FILE) {
+        match matlab_project_section(&decode(&bytes)) {
+            Ok(Some(section)) => {
+                let config = check(MATLAB_PROJECT_FILE, Config::from_table(section.clone()))?;
+                project = Some((config, section));
+            }
+            Ok(None) => {}
+            // The file is MATLAB's: one that is not TOML does not stop the run.
+            Err(ConfigError::Parse(e)) => {
+                unreadable = Some(format!("not valid TOML: {}", e.message()));
+            }
+            Err(e) => return Err(format!("Invalid config: {MATLAB_PROJECT_FILE}: {e}")),
+        }
+    }
+    let mut own = None;
+    if let Some(bytes) = fs.read(CONFIG_FILE) {
+        let text = decode(&bytes);
+        let config = check(CONFIG_FILE, Config::from_toml(&text))?;
+        let table: toml::Table = toml::from_str(&text).map_err(|e| e.to_string())?;
+        own = Some((config, table));
+    }
+    warnings.extend(unreadable.map(|w| (MATLAB_PROJECT_FILE, w)));
+
+    let (has_own, has_project) = (own.is_some(), project.is_some());
+    let config = match (project, own) {
+        (Some((_, below)), Some((_, above))) => Config::from_table(merge_tables(below, above))
+            .map_err(|e| format!("Invalid config: {e}"))?,
+        (Some((config, _)), None) | (None, Some((config, _))) => config,
+        (None, None) => Config::default(),
+    };
+    Ok(ReadConfig {
+        config,
+        own: has_own,
+        project: has_project,
+        warnings,
+    })
+}
 
 /// The raw inputs of the action, as the runner provides them (all strings).
 #[derive(Debug, Default, Deserialize)]
@@ -153,17 +218,17 @@ pub fn run(fs: &dyn Fs, inputs: &Inputs) -> Result<Outcome, String> {
         out.push('\n');
     };
 
-    // The configuration: `.malt.toml` of the workspace, with the inputs over it.
-    let config_text = fs.read(CONFIG_FILE).map(|b| decode(&b));
+    // The configuration: `.malt.toml` over `matlab.toml`, with the inputs over both.
+    let read = read_config(fs)?;
     let overrides = if preset.is_empty() {
         "{}".to_string()
     } else {
         serde_json::json!({ "preset": preset }).to_string()
     };
-    let mut linter = from_toml_with_str(config_text.as_deref().unwrap_or(""), &overrides)?;
-    for warning in linter.config_warnings() {
+    let mut linter = from_config_with(read.config, &overrides)?;
+    for (file, warning) in &read.warnings {
         say(&format!(
-            "::warning file={CONFIG_FILE},title=malt configuration::{}",
+            "::warning file={file},title=malt configuration::{}",
             report::escape_data(warning)
         ));
     }
@@ -223,9 +288,10 @@ pub fn run(fs: &dyn Fs, inputs: &Inputs) -> Result<Outcome, String> {
         with_findings.sort_unstable();
         with_findings.dedup();
         let run = report::RunInfo {
-            config_file: config_text
-                .is_some()
-                .then(|| std::path::Path::new(CONFIG_FILE)),
+            config_file: read.own.then(|| std::path::Path::new(CONFIG_FILE)),
+            matlab_project: read
+                .project
+                .then(|| std::path::Path::new(MATLAB_PROJECT_FILE)),
             matlab_config: None,
             files: listed,
             files_with_findings: with_findings.len(),
@@ -435,6 +501,47 @@ mod tests {
         assert!(go(&fs, inputs(&[]))
             .stdout
             .contains("::warning file=.malt.toml"));
+    }
+
+    #[test]
+    fn the_user_table_of_matlab_toml_is_read_below_the_malt_toml() {
+        let project = "[project]\nname = \"p\"\n\n[user.malt.lint]\npreset = \"monkeyproof\"\nextend_exclude = [\"gen/\"]\n";
+        let source = "function f(x)\n  y = 1;\nend\n";
+        let alone = MemFs::new(&[("a.m", source), ("gen/g.m", BAD), ("matlab.toml", project)]);
+        let outcome = go(&alone, inputs(&[("output-json", "results.json")]));
+        assert!(outcome.stdout.contains("title=MP_"));
+        assert_eq!(outcome.files, 1);
+        let value: serde_json::Value =
+            serde_json::from_str(&outcome.results_json.unwrap()).unwrap();
+        assert_eq!(value["config"]["matlab_project"], "matlab.toml");
+        assert!(value["config"]["config_file"].is_null());
+
+        let both = MemFs::new(&[
+            ("a.m", source),
+            ("gen/g.m", BAD),
+            ("matlab.toml", project),
+            (".malt.toml", "[lint]\npreset = \"mathworks\"\n"),
+        ]);
+        let outcome = go(&both, inputs(&[]));
+        assert!(!outcome.stdout.contains("MP_"));
+        assert_eq!(outcome.files, 1);
+    }
+
+    #[test]
+    fn problems_in_matlab_toml_name_that_file() {
+        let stdout = |toml: &str| {
+            let fs = MemFs::new(&[("a.m", "x = 1;\n"), ("matlab.toml", toml)]);
+            run(&fs, &inputs(&[])).map(|outcome| outcome.stdout)
+        };
+        for toml in ["[user.malt.lint.rules]\nNOSUCHRULE = \"off\"\n", "[project"] {
+            let out = stdout(toml).unwrap();
+            assert!(out.contains("::warning file=matlab.toml"), "{out}");
+        }
+        assert!(!stdout("[project]\nname = \"p\"\n")
+            .unwrap()
+            .contains("::warning"));
+        let error = stdout("[user]\nmalt = 1\n").unwrap_err();
+        assert!(error.contains("matlab.toml"), "{error}");
     }
 
     #[test]

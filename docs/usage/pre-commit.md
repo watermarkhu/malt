@@ -146,7 +146,7 @@ files = '\.m$'
 
 ## Configuring malt
 
-The hook runs `malt` from the root of the repository, so it reads the `.malt.toml` there, as on the command line. Options go in `args`:
+The hook runs `malt` from the root of the repository, so it reads the `.malt.toml` and the [`matlab.toml`](../configuration.md#matlab-toml) there, as on the command line. Options go in `args`:
 
 ::: code-group
 

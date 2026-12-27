@@ -4,17 +4,46 @@ icon: lucide/settings
 
 # Configuration
 
-malt is configured via a `.malt.toml` file in your project directory. This page is the complete reference for the configuration schema.
+malt is configured via a `.malt.toml` file in your project directory, or in the `[user.malt]` table of a MATLAB project's [`matlab.toml`](#matlab-toml). This page is the complete reference for the configuration schema.
 
 ## Config File Discovery
 
-malt looks for `.malt.toml` in the current working directory by default. You can override this with the `--config` flag:
+malt looks for `.malt.toml` and `matlab.toml` in the current working directory by default. With both, `.malt.toml` takes priority. The `--config` flag names one file to use instead, alone:
 
 ```bash
 malt --config path/to/config.toml src/**/*.m
 ```
 
-If no config file is found and `--config` is not specified, malt uses the built-in `mathworks` preset (see [Presets](#presets)). malt also reads MATLAB's own `resources/codeAnalyzerConfiguration.json`; see [MATLAB Code Analyzer configuration files](#matlab-code-analyzer-configuration-files).
+If neither file configures malt and `--config` is not specified, malt uses the built-in `mathworks` preset (see [Presets](#presets)). malt also reads MATLAB's own `resources/codeAnalyzerConfiguration.json`; see [MATLAB Code Analyzer configuration files](#matlab-code-analyzer-configuration-files).
+
+## `matlab.toml` {#matlab-toml}
+
+A MATLAB project can be defined in a `matlab.toml` file in its root folder (see [TOML format for MATLAB projects](https://www.mathworks.com/help/matlab/matlab_prog/toml-format-for-matlab-projects.html)). MATLAB leaves the `[user.<name>]` tables of that file to other tools, and malt reads `[user.malt]`. A project that has a `matlab.toml` then needs no separate `.malt.toml`:
+
+```toml title="matlab.toml"
+[project]
+name = "Controller"
+
+[user.malt.lint]
+preset = "recommended"
+exclude = ["vendor/"]
+
+[user.malt.lint.rules]
+NOSEMI = "off"
+
+[user.malt.index]
+enabled = true
+```
+
+`[user.malt]` takes everything a `.malt.toml` does: put `user.malt.` in front of each table name on this page. malt does not read the rest of the file, so the folders of the project do not change what is linted.
+
+When there is a `.malt.toml` too, it is merged over `[user.malt]`:
+
+- Tables are merged key by key, at every depth. A setting that `.malt.toml` leaves out keeps its value from `matlab.toml`.
+- Any other value in `.malt.toml` replaces the one in `matlab.toml`. That includes lists: `exclude` replaces `exclude`. To add patterns to the ones in `matlab.toml`, use [`extend_exclude`](#extend-exclude).
+- A rule may be a severity in one file and a table in the other. `NOSEMI = "warn"` then counts as `NOSEMI = { severity = "warn" }`, so the parameters in the table are kept.
+
+A `matlab.toml` without a `[user.malt]` table is ignored. One that is not valid TOML is a warning, and an error under `--strict-config`. An invalid value inside `[user.malt]` is an error, as it is in `.malt.toml`.
 
 ## MATLAB Code Analyzer configuration files
 
@@ -60,8 +89,8 @@ Where malt differs from MATLAB:
 
 Discovery and precedence, first match wins:
 
-1. `--config <path>`: a `.json` file is a MATLAB configuration and is used alone. Any other file is a `.malt.toml`.
-2. `.malt.toml` in the working directory. If it sets `[lint] matlab_config`, that file is read first and the TOML is layered over it (below). Otherwise the TOML is used alone, and `resources/codeAnalyzerConfiguration.json` is not read (`-v` says so).
+1. `--config <path>`: the file is used alone. A `.json` file is a MATLAB configuration, a file named `matlab.toml` gives its `[user.malt]` table (an error when it has none), and any other file is a `.malt.toml`.
+2. `.malt.toml` in the working directory, merged over the `[user.malt]` table of [`matlab.toml`](#matlab-toml) there. Either one is enough. If the result sets `[lint] matlab_config`, that file is read first and the TOML is layered over it (below). Otherwise the TOML is used alone, and `resources/codeAnalyzerConfiguration.json` is not read (`-v` says so).
 3. `resources/codeAnalyzerConfiguration.json` in the working directory.
 4. The defaults (`mathworks` preset).
 
@@ -221,7 +250,7 @@ exclude = [
 
 **Type:** array of strings. **Default:** `[".git/", ".hg/", ".svn/", "node_modules/", ".venv/", "slprj/"]`
 
-#### `extend_exclude`
+#### `extend_exclude` {#extend-exclude}
 
 Patterns added to `exclude`, so the default list stays.
 
@@ -436,7 +465,7 @@ The measurements behind the defaults are in [VERIFY.md, Resource limits](VERIFY.
 
 ## `[index]` Section
 
-`[index]` configures the path index: the folders the MATLAB search path is made of, and whether the linter uses them. The index is off by default, so malt's output does not depend on the folders around a file. Other tables are not affected by it, and `--strict-config` does not warn about it. An invalid `[index]` table is an error even while the index is off.
+`[index]` configures the path index: the folders the MATLAB search path is made of, and whether the linter uses them. The index is off by default, so malt's output does not depend on the folders around a file. Other tables are not affected by it, and `--strict-config` does not warn about it. An invalid `[index]` table is an error even while the index is off. In a `matlab.toml` the table is `[user.malt.index]`, and a `paths` in `.malt.toml` replaces the one there.
 
 ```toml title=".malt.toml"
 [index]
@@ -464,7 +493,7 @@ A superclass that is not on the path, or whose own bases are not, is unknown, an
 
 ## Default Behavior
 
-When no `.malt.toml` is present:
+When no configuration file is present:
 
 - The `mathworks` preset is active, so `custom-checks` and `naming` are off, as are the individual checks that
   MATLAB's default Code Analyzer never reports (for example `ERTAG`, `WNTAG`, `CTCH`, `BDLOG2`, `LOGSUM`, the

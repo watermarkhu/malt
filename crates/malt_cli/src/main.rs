@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use clap::{ArgAction, Parser};
 
+use malt_core::config::{matlab_project_section, merge_tables, ConfigError, MATLAB_PROJECT_FILE};
 use malt_core::{
     fix_source, Config, Diagnostic, FixMode, Linter, ProjectIndex, RuleRegistry, Severity,
 };
@@ -45,8 +46,9 @@ struct Cli {
     #[arg(long, requires = "fix")]
     unsafe_fixes: bool,
 
-    /// Path to a config file: a `.malt.toml`, or a MATLAB `codeAnalyzerConfiguration.json`
-    /// (by extension). Default: `.malt.toml` in the current directory, else
+    /// Path to a config file, used alone: a `.malt.toml`, a MATLAB project's `matlab.toml`
+    /// (its `[user.malt]` table), or a `codeAnalyzerConfiguration.json`. Default:
+    /// `.malt.toml` over `matlab.toml` in the current directory, else
     /// `resources/codeAnalyzerConfiguration.json` there. See the docs.
     #[arg(long, value_name = "PATH")]
     config: Option<PathBuf>,
@@ -174,11 +176,10 @@ fn main() {
 }
 
 fn run(mut cli: Cli, colours: Colours) -> Result<()> {
-    // Load configuration from .malt.toml (or --config path).
+    // Load the configuration of the current folder (or --config path).
     TEXT_TO_STDERR.store(cli.output == OutputFormat::Gitlab, Ordering::Relaxed);
     let loaded = load_config(&cli, colours)?;
     let mut config = loaded.config;
-    let config_file = config_source(&cli);
     let found = discover::discover(&cli.files, &config, &loaded.anchor)?;
     cli.files = found.files;
     for warning in &found.warnings {
@@ -195,7 +196,10 @@ fn run(mut cli: Cli, colours: Colours) -> Result<()> {
                 folder.display()
             );
         }
-        if let Some(path) = &loaded.matlab {
+        for path in [&loaded.config_file, &loaded.matlab_project, &loaded.matlab]
+            .into_iter()
+            .flatten()
+        {
             eprintln!(
                 "{} configuration: {}",
                 paint(colours.stderr, colour::dim(), "malt:"),
@@ -204,9 +208,14 @@ fn run(mut cli: Cli, colours: Colours) -> Result<()> {
         }
         if let Some(path) = &loaded.skipped_matlab {
             eprintln!(
-                "{} not using {}: a .malt.toml is present (set matlab_config in it to use the file)",
+                "{} not using {}: a {} is present (set matlab_config in it to use the file)",
                 paint(colours.stderr, colour::dim(), "malt:"),
-                path.display()
+                path.display(),
+                if loaded.config_file.is_some() {
+                    MALT_CONFIG_PATH
+                } else {
+                    MATLAB_PROJECT_FILE
+                }
             );
         }
     }
@@ -296,8 +305,9 @@ fn run(mut cli: Cli, colours: Colours) -> Result<()> {
     write_outputs(
         &cli,
         &config,
-        config_file.as_deref(),
-        loaded.matlab.as_deref(),
+        &loaded.config_file,
+        &loaded.matlab_project,
+        &loaded.matlab,
         &summary,
     )?;
 
@@ -353,25 +363,14 @@ fn run(mut cli: Cli, colours: Colours) -> Result<()> {
     Ok(())
 }
 
-/// The `.malt.toml` this run reads: the one `--config` names, or the one in the current
-/// folder. `None` when there is none (a MATLAB configuration is reported separately).
-fn config_source(cli: &Cli) -> Option<PathBuf> {
-    match cli.config.as_deref() {
-        Some(path) if is_json(path) => None,
-        Some(path) => Some(path.to_path_buf()),
-        None => Path::new(".malt.toml")
-            .is_file()
-            .then(|| PathBuf::from(".malt.toml")),
-    }
-}
-
 /// Write what `--output` and `--output-json` ask for, after the files are linted: the
 /// annotations and step summary, the Code Quality report, the JSON results file.
 fn write_outputs(
     cli: &Cli,
     config: &Config,
-    config_file: Option<&Path>,
-    matlab_config: Option<&Path>,
+    config_file: &Option<PathBuf>,
+    matlab_project: &Option<PathBuf>,
+    matlab_config: &Option<PathBuf>,
     summary: &Summary,
 ) -> Result<()> {
     match cli.output {
@@ -408,8 +407,9 @@ fn write_outputs(
     if let Some(path) = &cli.output_json {
         let files: Vec<String> = cli.files.iter().map(|f| f.display().to_string()).collect();
         let run = report::RunInfo {
-            config_file,
-            matlab_config,
+            config_file: config_file.as_deref(),
+            matlab_project: matlab_project.as_deref(),
+            matlab_config: matlab_config.as_deref(),
             files: &files,
             files_with_findings: summary.files_with_issues,
         };
@@ -736,6 +736,9 @@ fn project_index(cli: &Cli, colours: Colours) -> Result<Option<Arc<dyn ProjectIn
 /// working directory: the file `codeIssues` reads.
 const MATLAB_CONFIG_PATH: &str = "resources/codeAnalyzerConfiguration.json";
 
+/// malt's own configuration file, in the working directory.
+const MALT_CONFIG_PATH: &str = ".malt.toml";
+
 /// The configuration of this run and where it came from.
 struct Loaded {
     config: Config,
@@ -743,6 +746,10 @@ struct Loaded {
     ignored: Option<IgnoredFiles>,
     /// The MATLAB configuration in use (for `-v`).
     matlab: Option<PathBuf>,
+    /// The `.malt.toml` that was read, if any.
+    config_file: Option<PathBuf>,
+    /// The `matlab.toml` whose `[user.malt]` table was read, if any.
+    matlab_project: Option<PathBuf>,
     /// A MATLAB configuration that exists but is not used (for `-v`).
     skipped_matlab: Option<PathBuf>,
     /// The folder that the `include` and `exclude` patterns are relative to: the one
@@ -750,13 +757,30 @@ struct Loaded {
     anchor: PathBuf,
 }
 
+impl Loaded {
+    /// A configuration that came from no file.
+    fn new(config: Config, anchor: PathBuf) -> Self {
+        Loaded {
+            config,
+            ignored: None,
+            matlab: None,
+            config_file: None,
+            matlab_project: None,
+            skipped_matlab: None,
+            anchor,
+        }
+    }
+}
+
 /// Discover and load the configuration.
 ///
 /// Priority:
-/// 1. Explicit `--config` path: a `.json` file is a MATLAB configuration, anything
-///    else a `.malt.toml` (error if not found).
-/// 2. `.malt.toml` in the current working directory. Its `[lint] matlab_config`, if
-///    set, names a MATLAB configuration that the TOML layers over.
+/// 1. Explicit `--config` path, used alone: a `.json` file is a MATLAB configuration, a
+///    `matlab.toml` gives its `[user.malt]` table, anything else is a `.malt.toml`
+///    (error if not found).
+/// 2. `.malt.toml` in the current working directory, merged over the `[user.malt]` table
+///    of the `matlab.toml` there; either may be missing. `[lint] matlab_config`, if set,
+///    names a MATLAB configuration that the result layers over.
 /// 3. `resources/codeAnalyzerConfiguration.json` in the current working directory.
 /// 4. Nothing: the defaults.
 ///
@@ -774,41 +798,62 @@ fn load_config(cli: &Cli, colours: Colours) -> Result<Loaded> {
         return toml_only(path, strict, colours);
     }
 
-    let toml_path = Path::new(".malt.toml");
+    let malt_path = Path::new(MALT_CONFIG_PATH);
+    let project_path = Path::new(MATLAB_PROJECT_FILE);
     let matlab_path = Path::new(MATLAB_CONFIG_PATH);
-    if toml_path.exists() {
-        let toml_config = read_toml(toml_path, strict, colours)?;
-        return match toml_config.matlab_config.clone() {
-            Some(name) => {
-                let path = PathBuf::from(name);
-                let matlab = read_matlab(&path, strict, colours)?;
-                Ok(Loaded {
-                    ignored: IgnoredFiles::new(&path, matlab.ignored_files),
-                    config: malt_core::matlab_config::layer(matlab.config, toml_config),
-                    matlab: Some(path),
-                    skipped_matlab: None,
-                    anchor: PathBuf::from("."),
-                })
+
+    let project = if project_path.is_file() {
+        read_project(project_path, strict, colours)?
+    } else {
+        None
+    };
+    let matlab_project = project.is_some().then(|| project_path.to_path_buf());
+    let (config, config_file) = if malt_path.exists() {
+        let (own, own_table) = read_toml(malt_path, strict, colours)?;
+        let config = match project {
+            Some((_, table)) => {
+                Config::from_table(merge_tables(table, own_table)).with_context(|| {
+                    format!("failed to merge {MALT_CONFIG_PATH} over {MATLAB_PROJECT_FILE}")
+                })?
             }
-            None => Ok(Loaded {
-                config: toml_config,
-                ignored: None,
-                matlab: None,
-                skipped_matlab: matlab_path.is_file().then(|| matlab_path.to_path_buf()),
-                anchor: PathBuf::from("."),
-            }),
+            None => own,
         };
-    }
-    if matlab_path.is_file() {
+        (config, Some(malt_path.to_path_buf()))
+    } else if let Some((config, _)) = project {
+        (config, None)
+    } else if matlab_path.is_file() {
         return matlab_only(matlab_path, strict, colours);
-    }
-    Ok(Loaded {
-        config: Config::default(),
-        ignored: None,
-        matlab: None,
-        skipped_matlab: None,
-        anchor: PathBuf::from("."),
-    })
+    } else {
+        return Ok(Loaded::new(Config::default(), PathBuf::from(".")));
+    };
+
+    let mut loaded = match config.matlab_config.clone() {
+        Some(name) => {
+            let path = PathBuf::from(name);
+            let matlab = read_matlab(&path, strict, colours)?;
+            Loaded {
+                ignored: IgnoredFiles::new(&path, matlab.ignored_files),
+                matlab: Some(path),
+                ..Loaded::new(
+                    malt_core::matlab_config::layer(matlab.config, config),
+                    PathBuf::from("."),
+                )
+            }
+        }
+        None => Loaded {
+            skipped_matlab: matlab_path.is_file().then(|| matlab_path.to_path_buf()),
+            ..Loaded::new(config, PathBuf::from("."))
+        },
+    };
+    loaded.config_file = config_file;
+    loaded.matlab_project = matlab_project;
+    Ok(loaded)
+}
+
+/// Whether a configuration file is a MATLAB project file, by its name.
+fn is_matlab_project(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name == MATLAB_PROJECT_FILE)
 }
 
 fn is_json(path: &Path) -> bool {
@@ -816,14 +861,25 @@ fn is_json(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
 }
 
-/// A `.malt.toml` alone.
+/// The file `--config` names, alone: a `matlab.toml` or a `.malt.toml`.
 fn toml_only(path: &Path, strict: bool, colours: Colours) -> Result<Loaded> {
+    if is_matlab_project(path) {
+        let content = read_text(path)?;
+        let section = matlab_project_section(&content)
+            .with_context(|| format!("failed to parse config: {}", path.display()))?;
+        let Some(section) = section else {
+            anyhow::bail!("no [user.malt] table in {}", path.display());
+        };
+        let config = check_section(path, section, strict, colours)?;
+        return Ok(Loaded {
+            matlab_project: Some(path.to_path_buf()),
+            ..Loaded::new(config, folder_of(path))
+        });
+    }
+    let (config, _) = read_toml(path, strict, colours)?;
     Ok(Loaded {
-        config: read_toml(path, strict, colours)?,
-        ignored: None,
-        matlab: None,
-        skipped_matlab: None,
-        anchor: folder_of(path),
+        config_file: Some(path.to_path_buf()),
+        ..Loaded::new(config, folder_of(path))
     })
 }
 
@@ -832,10 +888,8 @@ fn matlab_only(path: &Path, strict: bool, colours: Colours) -> Result<Loaded> {
     let matlab = read_matlab(path, strict, colours)?;
     Ok(Loaded {
         ignored: IgnoredFiles::new(path, matlab.ignored_files),
-        config: matlab.config,
         matlab: Some(path.to_path_buf()),
-        skipped_matlab: None,
-        anchor: folder_of(path),
+        ..Loaded::new(matlab.config, folder_of(path))
     })
 }
 
@@ -855,13 +909,71 @@ fn folder_of(path: &Path) -> PathBuf {
     }
 }
 
-/// Read a `.malt.toml`, reporting its rule and parameter problems.
-fn read_toml(path: &Path, strict: bool, colours: Colours) -> Result<Config> {
-    let content = fs::read_to_string(path)
-        .with_context(|| format!("failed to read config: {}", path.display()))?;
-    let config = Config::from_toml(&content)
-        .with_context(|| format!("failed to parse config: {}", path.display()))?;
-    let warnings = malt_rules::config_check::config_warnings(&config);
+fn read_text(path: &Path) -> Result<String> {
+    fs::read_to_string(path).with_context(|| format!("failed to read config: {}", path.display()))
+}
+
+/// Read a `.malt.toml`, reporting its rule and parameter problems. The table is the file
+/// as written, for merging.
+fn read_toml(path: &Path, strict: bool, colours: Colours) -> Result<(Config, toml::Table)> {
+    let content = read_text(path)?;
+    let context = || format!("failed to parse config: {}", path.display());
+    let config = Config::from_toml(&content).with_context(context)?;
+    let table = toml::from_str(&content).with_context(context)?;
+    report_problems(path, &config, strict, colours)?;
+    Ok((config, table))
+}
+
+/// Read the `[user.malt]` table of a project's `matlab.toml`, reporting its problems.
+/// `None` when it has none. The file is MATLAB's, so one that cannot be read as TOML is
+/// a warning and does not stop the run (an error with `--strict-config`).
+fn read_project(
+    path: &Path,
+    strict: bool,
+    colours: Colours,
+) -> Result<Option<(Config, toml::Table)>> {
+    let problem = match read_text(path) {
+        Ok(content) => match matlab_project_section(&content) {
+            Ok(None) => return Ok(None),
+            Ok(Some(section)) => {
+                let config = check_section(path, section.clone(), strict, colours)?;
+                return Ok(Some((config, section)));
+            }
+            Err(ConfigError::Parse(err)) => format!("not valid TOML: {}", err.message()),
+            Err(err) => {
+                return Err(err)
+                    .with_context(|| format!("failed to parse config: {}", path.display()))
+            }
+        },
+        Err(err) => format!("{err:#}"),
+    };
+    if strict {
+        anyhow::bail!("{}: {problem} (--strict-config)", path.display());
+    }
+    eprintln!(
+        "{} {}: {problem}; its [user.malt] table, if any, is not used",
+        paint(colours.stderr, colour::warning(), "warning:"),
+        path.display()
+    );
+    Ok(None)
+}
+
+/// Resolve the `[user.malt]` table of `path`, reporting its rule and parameter problems.
+fn check_section(
+    path: &Path,
+    section: toml::Table,
+    strict: bool,
+    colours: Colours,
+) -> Result<Config> {
+    let config = Config::from_table(section)
+        .with_context(|| format!("failed to parse config: [user.malt] in {}", path.display()))?;
+    report_problems(path, &config, strict, colours)?;
+    Ok(config)
+}
+
+/// Report the unknown rules and parameters of the configuration in `path`.
+fn report_problems(path: &Path, config: &Config, strict: bool, colours: Colours) -> Result<()> {
+    let warnings = malt_rules::config_check::config_warnings(config);
     for warning in &warnings {
         eprintln!(
             "{} {}: {warning}",
@@ -876,7 +988,7 @@ fn read_toml(path: &Path, strict: bool, colours: Colours) -> Result<Config> {
             path.display()
         );
     }
-    Ok(config)
+    Ok(())
 }
 
 /// Read a MATLAB Code Analyzer configuration. A file MATLAB refuses is an error; its

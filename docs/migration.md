@@ -224,6 +224,7 @@ where the old engines guessed, the new ones reproduce MATLAB.
 | `--strict-config` | exit `2` on any config problem instead of warning |
 | `--index` / `--no-index` | the optional path index (below) |
 | MATLAB config discovery | without a `.malt.toml`, malt now picks up `resources/codeAnalyzerConfiguration.json` in the working directory, and `--config <file>.json` reads one directly; `[lint] matlab_config` layers a `.malt.toml` over it |
+| `matlab.toml` | the `[user.malt]` table of a MATLAB project's `matlab.toml` is read like a `.malt.toml`, which is [merged over it](configuration.md#matlab-toml) |
 | `[index]` in `.malt.toml` | `enabled` and `paths` for the path index: with it on, `MCEB` also reports events in a class whose superclasses are all value classes on the path (MATLAB refuses to load such a class). Off by default, so the output stays file-local |
 
 Files are now linted in parallel when not fixing (output order is the

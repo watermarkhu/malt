@@ -64,7 +64,7 @@ malt_cli → malt_rules → malt_core
 
 ### Lint Engine Flow
 
-1. CLI loads `.malt.toml` → parses into `Config`
+1. CLI loads `.malt.toml` merged over `[user.malt]` of `matlab.toml` → parses into `Config`
 2. `malt_rules::active_rules(&config)` → constructs only enabled rules (filtered by per-rule and per-category config)
 3. `RuleRegistry::new(rules, &config)` → indexes rules by `target_node_types()`, resolves effective severity per rule (per-rule > per-category > rule default)
 4. `Linter::new(registry)` → initializes tree-sitter parser with MATLAB grammar
@@ -135,7 +135,7 @@ inventory::submit!(crate::RuleRegistration::new("RULE_ID", RuleStruct::from_conf
 
 ### Configuration System
 
-Config file: `.malt.toml` (discovered in CWD, or explicit `--config <path>`).
+Config files, discovered in CWD: `.malt.toml`, deep-merged over the `[user.malt]` table of `matlab.toml` (raw TOML tables are merged before parsing, see `merge_tables` in `malt_core::config`; lists are replaced). An explicit `--config <path>` is used alone.
 
 ```toml
 [lint]

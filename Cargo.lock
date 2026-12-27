@@ -401,6 +401,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "toml",
  "tree-sitter",
  "tree-sitter-matlab",
 ]
@@ -469,6 +470,7 @@ dependencies = [
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
+ "toml",
  "tree-sitter",
  "tree-sitter-matlab",
  "wasm-bindgen",

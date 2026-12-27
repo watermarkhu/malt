@@ -20,6 +20,10 @@
 //! some_param = true
 //! ```
 //!
+//! The same tables may be written under `[user.malt]` in a MATLAB project file
+//! (`matlab.toml`), see [`matlab_project_section`]; `.malt.toml` is merged over them
+//! with [`merge_tables`].
+//!
 //! Rules access their typed parameters via [`Config::rule_params`], which
 //! deserializes the rule's TOML table section into a `#[derive(Deserialize)]`
 //! struct.
@@ -52,6 +56,9 @@ pub enum ConfigError {
 
     #[error("invalid resource limit: {0}")]
     InvalidLimit(String),
+
+    #[error("[user.malt] must be a table")]
+    ProjectSection,
 }
 
 // ---------------------------------------------------------------------------
@@ -71,6 +78,78 @@ pub const DEFAULT_EXCLUDE: &[&str] = &[
     ".venv/",
     "slprj/",
 ];
+
+/// The definition file of a MATLAB project, in its root folder. MATLAB leaves its
+/// `[user.<name>]` tables to the user, and malt reads `[user.malt]`. See
+/// <https://www.mathworks.com/help/matlab/matlab_prog/toml-format-for-matlab-projects.html>.
+pub const MATLAB_PROJECT_FILE: &str = "matlab.toml";
+
+/// The `[user.malt]` table of a `matlab.toml`, which has the layout of a `.malt.toml`.
+/// `None` when the file has no such table. [`ConfigError::Parse`] means that the file
+/// itself is not valid TOML.
+pub fn matlab_project_section(content: &str) -> Result<Option<toml::Table>, ConfigError> {
+    let mut file: toml::Table = toml::from_str(content)?;
+    let Some(toml::Value::Table(mut user)) = file.remove("user") else {
+        return Ok(None);
+    };
+    match user.remove("malt") {
+        None => Ok(None),
+        Some(toml::Value::Table(section)) => Ok(Some(section)),
+        Some(_) => Err(ConfigError::ProjectSection),
+    }
+}
+
+/// Merge the configuration `over` onto `base`: tables key by key at every depth, and any
+/// other value, a list included, is replaced. Do this before [`Config::from_table`]: a
+/// resolved [`Config`] no longer tells a default from a value that was set.
+///
+/// A `[lint.rules]` entry may be a severity or a table. When the two sides differ, the
+/// severity counts as `{ severity = "..." }`, so that the parameters of the table stay.
+pub fn merge_tables(mut base: toml::Table, mut over: toml::Table) -> toml::Table {
+    expand_rule_severities(&mut base, &over);
+    expand_rule_severities(&mut over, &base);
+    deep_merge(&mut base, over);
+    base
+}
+
+fn deep_merge(base: &mut toml::Table, over: toml::Table) {
+    for (key, value) in over {
+        match (base.get_mut(&key), value) {
+            (Some(toml::Value::Table(below)), toml::Value::Table(above)) => {
+                deep_merge(below, above);
+            }
+            (_, value) => {
+                base.insert(key, value);
+            }
+        }
+    }
+}
+
+/// Write the severities in `table`'s `[lint.rules]` as tables, for the rules that `other`
+/// configures with a table.
+fn expand_rule_severities(table: &mut toml::Table, other: &toml::Table) {
+    let Some(others) = other
+        .get("lint")
+        .and_then(|lint| lint.get("rules"))
+        .and_then(toml::Value::as_table)
+    else {
+        return;
+    };
+    let Some(rules) = table
+        .get_mut("lint")
+        .and_then(|lint| lint.get_mut("rules"))
+        .and_then(toml::Value::as_table_mut)
+    else {
+        return;
+    };
+    for (id, entry) in rules.iter_mut() {
+        if entry.is_str() && others.get(id).is_some_and(toml::Value::is_table) {
+            let severity = entry.clone();
+            *entry =
+                toml::Value::Table(toml::Table::from_iter([("severity".to_string(), severity)]));
+        }
+    }
+}
 
 /// The raw `.malt.toml` file structure.
 #[derive(Debug, Deserialize, Default)]
@@ -305,6 +384,13 @@ impl Config {
     /// Parse a `.malt.toml` file's content into a resolved [`Config`].
     pub fn from_toml(content: &str) -> Result<Self, ConfigError> {
         let file: ConfigFile = toml::from_str(content)?;
+        Self::from_config_file(file)
+    }
+
+    /// Resolve a configuration that is already a TOML table: the section of a
+    /// `matlab.toml`, or two merged configurations.
+    pub fn from_table(table: toml::Table) -> Result<Self, ConfigError> {
+        let file: ConfigFile = table.try_into()?;
         Self::from_config_file(file)
     }
 
@@ -602,6 +688,55 @@ ignore_functions = ["disp", "fprintf"]
         assert_eq!(m001.severity, Some(Severity::Error));
         assert!(m001.params.contains_key("ignore_functions"));
         assert!(!m001.params.contains_key("severity")); // severity stripped from params
+    }
+
+    fn table(content: &str) -> toml::Table {
+        toml::from_str(content).unwrap()
+    }
+
+    #[test]
+    fn matlab_project_section_is_the_user_malt_table() {
+        let section = |content| matlab_project_section(content);
+        assert!(section("[project]\nname = \"p\"\n").unwrap().is_none());
+        assert!(section("[user.other]\nx = 1\n").unwrap().is_none());
+        assert_eq!(
+            section("[user.malt.lint]\npreset = \"all\"\n").unwrap(),
+            Some(table("[lint]\npreset = \"all\"\n"))
+        );
+        assert!(matches!(
+            section("[user]\nmalt = 1\n"),
+            Err(ConfigError::ProjectSection)
+        ));
+        assert!(matches!(section("[user"), Err(ConfigError::Parse(_))));
+    }
+
+    #[test]
+    fn merge_is_deep_and_replaces_lists() {
+        let merged = merge_tables(
+            table("[lint]\nexclude = [\"a/\", \"b/\"]\ninline_suppression = false\n[lint.categories]\nnaming = \"warn\"\nperformance = \"off\"\n"),
+            table("[lint]\nexclude = [\"c/\"]\n[lint.categories]\nnaming = \"error\"\n"),
+        );
+        assert_eq!(
+            merged,
+            table("[lint]\nexclude = [\"c/\"]\ninline_suppression = false\n[lint.categories]\nnaming = \"error\"\nperformance = \"off\"\n")
+        );
+        // A setting the upper file leaves out is not reset to its default.
+        assert!(!Config::from_table(merged).unwrap().inline_suppression);
+    }
+
+    #[test]
+    fn merging_a_rule_severity_and_a_rule_table_keeps_the_parameters() {
+        let full = "[lint.rules.M010]\nseverity = \"info\"\nmax = 3\n";
+        let short = "[lint.rules]\nM010 = \"error\"\n";
+        for (base, over, severity) in [
+            (full, short, Severity::Error),
+            (short, full, Severity::Info),
+        ] {
+            let config = Config::from_table(merge_tables(table(base), table(over))).unwrap();
+            let rule = &config.rules["M010"];
+            assert_eq!(rule.severity, Some(severity));
+            assert_eq!(rule.params["max"].as_integer(), Some(3));
+        }
     }
 
     #[test]

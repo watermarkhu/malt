@@ -55,6 +55,9 @@ preset = "recommended"
 NOSEMI = "off"
 ```
 
+In a MATLAB project, the same tables can go under `[user.malt]` in the project's
+[`matlab.toml`](https://www.mathworks.com/help/matlab/matlab_prog/toml-format-for-matlab-projects.html).
+
 ## Documentation
 
 Full documentation, the rule reference and an in-browser playground are at

@@ -159,6 +159,50 @@ fn load_reads_the_working_directory_config() {
     assert!(err.to_string().contains(".malt.toml"), "{err}");
 }
 
+#[test]
+fn load_puts_the_malt_toml_over_the_matlab_project_file() {
+    let root = project("load-project", &["lib/a.m"]);
+    let write = |name: &str, content: &str| fs::write(root.join(name), content).unwrap();
+
+    write("matlab.toml", "[project]\nname = \"p\"\n");
+    assert_eq!(PathConfig::load(&root).unwrap(), PathConfig::default());
+
+    write(
+        "matlab.toml",
+        "[user.malt.index]\nenabled = true\npaths = [\"lib\", \"src\"]\n",
+    );
+    let from_project = PathConfig::load(&root).unwrap();
+    assert!(from_project.enabled);
+    assert_eq!(from_project.paths, ["lib", "src"]);
+
+    // Only the keys that `.malt.toml` sets are replaced, a list as a whole.
+    write(".malt.toml", "[lint]\npreset = \"all\"\n");
+    assert_eq!(PathConfig::load(&root).unwrap(), from_project);
+    write(".malt.toml", "[index]\npaths = [\"tools\"]\n");
+    let merged = PathConfig::load(&root).unwrap();
+    assert!(merged.enabled);
+    assert_eq!(merged.paths, ["tools"]);
+    write(".malt.toml", "[index]\nenabled = false\n");
+    let merged = PathConfig::load(&root).unwrap();
+    assert!(!merged.enabled);
+    assert_eq!(merged.paths, ["lib", "src"]);
+}
+
+#[test]
+fn a_bad_index_table_in_matlab_toml_is_an_error_but_bad_toml_is_not() {
+    let root = project("load-project-bad", &["lib/a.m"]);
+    for index in ["paths = 7", "paht = []"] {
+        let content = format!("[user.malt.index]\n{index}\n");
+        fs::write(root.join("matlab.toml"), &content).unwrap();
+        let err = PathConfig::load(&root).unwrap_err();
+        assert!(matches!(err, IndexError::ProjectConfig(_)), "{err:?}");
+        assert!(err.to_string().contains("matlab.toml"), "{err}");
+        assert!(PathConfig::from_matlab_toml(&content).is_err());
+    }
+    fs::write(root.join("matlab.toml"), "[project").unwrap();
+    assert_eq!(PathConfig::load(&root).unwrap(), PathConfig::default());
+}
+
 // ---- glob rules ----
 
 #[test]
