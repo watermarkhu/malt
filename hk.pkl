@@ -39,8 +39,8 @@ local hygiene = new Mapping<String, Step> {
 
 /// GitHub Actions + docs checks shared by pre-commit and `hk check`.
 local ci_and_docs = new Mapping<String, Step> {
-    // Workflows and composite actions; configured in .github/jactionlint.yaml.
-    ["jactionlint"] {
+    // Workflows and composite actions; configured in .github/arbitre.yaml.
+    ["arbitre"] {
         glob = List(
             ".github/workflows/*.yml",
             ".github/workflows/*.yaml",
@@ -48,8 +48,8 @@ local ci_and_docs = new Mapping<String, Step> {
             ".github/actions/**/action.yaml"
         )
         batch = true
-        check = "jactionlint {{files}}"
-        fix = "jactionlint --fix {{files}}"
+        check = "arbitre {{files}}"
+        fix = "arbitre --fix {{files}}"
     }
     ["rumdl"] = (Builtins.rumdl) {
         // Lint the site docs only (VitePress flavor, configured in .rumdl.toml).
@@ -87,7 +87,9 @@ hooks {
         steps {
             ["cargo-test"] {
                 workspace_indicator = "Cargo.toml"
-                check = "cargo test --manifest-path {{workspace_indicator}} --workspace"
+                // Without malt-py, as in CI: its test binary needs libpython at run time, and
+                // its tests are the Python ones.
+                check = "cargo test --manifest-path {{workspace_indicator}} --workspace --exclude malt-py"
             }
         }
     }

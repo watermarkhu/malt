@@ -20,10 +20,9 @@ pinact = "latest"
 # contributor gets the pinned tools on PATH without activating mise.
 hk = "2.19.0"
 # Markdown linter for the docs (VitePress flavor) and GitHub Actions linter
-# (jactionlint, a security-aware fork of actionlint), used by the hk pre-commit
-# hooks. jactionlint runs shellcheck on the `run:` scripts of the workflows.
+# (arbitre, formerly jactionlint: actionlint plus security rules), used by the hk pre-commit
+# hooks. arbitre runs shellcheck on the `run:` scripts of the workflows.
 rumdl = "latest"
-jactionlint = "latest"
 shellcheck = "latest"
 arbitre = "latest"
 
