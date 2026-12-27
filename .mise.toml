@@ -26,7 +26,7 @@ hk = "2.19.0"
 # (jactionlint, a security-aware fork of actionlint), used by the hk pre-commit
 # hooks. jactionlint runs shellcheck on the `run:` scripts of the workflows.
 rumdl = "latest"
-jactionlint = "latest"
+arbitre = "latest"
 shellcheck = "latest"
 
 [env]
