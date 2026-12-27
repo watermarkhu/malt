@@ -77,12 +77,14 @@ a package (`mlog.Logger.addMessage`).
 - A comment after a property, argument or enumeration member documents the one before it. The
   `docstring_before_properties`, `docstring_before_arguments` and `docstring_before_enumerations` options of
   `ParserConfig` make the block before it document it.
+  Only the block next to the member counts, so a section banner set off by a blank line is not its docstring.
 - A function's docstring is the comment block after its signature (before the arguments block). A class's is the block
   after `classdef`. A file's header comments, before its first statement, document the file's entity when it has none.
 - The raw text keeps the exact source and its span. There is no section parsing: Google or NumPy style is for the
   consumer.
 - A folder's docstring is its `Contents.m` header, else its `README.md` text. A class folder uses its class file's
   docstring first.
+- A package that several paths define takes the docstring of the first path that has one, in precedence order.
 
 ## Live scripts
 
@@ -105,9 +107,10 @@ its name. It is a script on the path, and it is read as live code when the calle
 ## Class hierarchy
 
 - The method resolution order is the C3 order of the class and its bases. A base is resolved from the class file's
-  folder, then the path. A base that is not on the path keeps its name and has no entity. A cycle of superclasses (`A <
-  B`, `B < A`, or `A < A`) is an error that names the chain (`A -> B -> A`). An inconsistent hierarchy, with no C3
-  order, takes the first base left.
+  folder, then the path. It is a class file, or a class folder with a classdef, whose method files are inherited too. A
+  base that is not on the path keeps its name and has no entity. A cycle of superclasses (`A < B`, `B < A`, or `A < A`)
+  is an error that names the chain (`A -> B -> A`). An inconsistent hierarchy, with no C3 order, takes the first base
+  left.
 - The inherited members are the members of the bases in that order. A name the class declares, or an earlier base gave,
   is skipped.
 

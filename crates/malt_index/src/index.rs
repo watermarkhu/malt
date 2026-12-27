@@ -416,7 +416,7 @@ impl Index {
                 let entry = &self.entries[first];
                 let mut out = Entity::new(Kind::Namespace, entry.name.trim_start_matches('+'));
                 out.path = Some(entry.path.clone());
-                out.docstring = folder_docstring(&entry.path)?;
+                out.docstring = self.merged_docstring(ids)?;
                 for (key, members) in self.merged_children(ids) {
                     out.members.insert(key, self.materialize(&members)?);
                 }
@@ -432,7 +432,7 @@ impl Index {
         let class_name = first.name.clone();
         let mut out = Entity::new(Kind::ClassFolder, &class_name);
         out.path = Some(first.path.clone());
-        let folder_doc = folder_docstring(&first.path)?;
+        let folder_doc = self.merged_docstring(ids)?;
         let mut class_file: Option<Entity> = None;
         for (key, members) in self.merged_children(ids) {
             let entity = self.materialize(&members)?;
@@ -446,6 +446,8 @@ impl Index {
             Some(class) if class.kind == Kind::Class => {
                 // The class members win over methods of the same name.
                 out.docstring = class.docstring.clone().or(folder_doc);
+                out.attributes = class.attributes;
+                out.detail = class.detail;
                 for (name, member) in class.members {
                     out.members.insert(name, member);
                 }
@@ -458,6 +460,21 @@ impl Index {
             None => out.docstring = folder_doc,
         }
         Ok(out)
+    }
+
+    /// The docstring of a package or class folder that several paths define: the first
+    /// contributor's that has one, in precedence order.
+    fn merged_docstring(&self, ids: &[EntryId]) -> Result<Option<Docstring>, IndexError> {
+        for id in ids {
+            let entry = &self.entries[*id];
+            if matches!(entry.kind, EntryKind::File) {
+                continue;
+            }
+            if let Some(doc) = folder_docstring(&entry.path)? {
+                return Ok(Some(doc));
+            }
+        }
+        Ok(None)
     }
 
     /// The members of a set of contributors, grouped by name, in precedence order.

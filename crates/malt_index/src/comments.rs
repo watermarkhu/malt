@@ -25,12 +25,7 @@ pub(crate) fn comment_docstring(src: &[u8], nodes: &[Node]) -> Option<Docstring>
     if nodes.is_empty() {
         return None;
     }
-    if let Some(gap) = nodes.windows(2).position(|w| {
-        w[1].start_position()
-            .row
-            .saturating_sub(w[0].end_position().row)
-            > 1
-    }) {
+    if let Some(gap) = nodes.windows(2).position(|w| starts_block(w[0], w[1])) {
         nodes.truncate(gap + 1);
     }
     let lineno = nodes[0].start_position().row + 1;
@@ -49,6 +44,30 @@ pub(crate) fn comment_docstring(src: &[u8], nodes: &[Node]) -> Option<Docstring>
         lineno,
         endlineno,
     })
+}
+
+/// The docstring that a run of comments gives a member (a property, an argument or an
+/// enumeration member). Blank lines split the run into blocks. The block next to the member
+/// counts, so a section banner does not: the last block when the comments come `before` the
+/// member, the first when they come after it.
+pub(crate) fn member_docstring(src: &[u8], nodes: &[Node], before: bool) -> Option<Docstring> {
+    let start = if before {
+        nodes
+            .windows(2)
+            .rposition(|w| starts_block(w[0], w[1]))
+            .map_or(0, |gap| gap + 1)
+    } else {
+        0
+    };
+    comment_docstring(src, &nodes[start..])
+}
+
+/// Whether a blank line (or more) separates a comment from the one before it.
+fn starts_block(previous: Node, next: Node) -> bool {
+    next.start_position()
+        .row
+        .saturating_sub(previous.end_position().row)
+        > 1
 }
 
 /// The docstring value as maxx (through griffe) keeps it: `inspect.cleandoc`, then

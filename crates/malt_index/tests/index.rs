@@ -249,3 +249,53 @@ fn golden_snapshot_of_the_sample_project() {
         "golden snapshot differs; rerun with MALT_INDEX_UPDATE_GOLDEN=1 and review the diff"
     );
 }
+
+// Ported from maxx PR 180 by awodij.
+#[test]
+fn split_package_takes_the_first_docstring_among_its_paths() {
+    let root = scratch(
+        "split-docs",
+        &[
+            ("a/+both/README.md", "First docs."),
+            ("a/+both/one.m", "x = 1;\n"),
+            ("b/+both/README.md", "Second docs."),
+            ("b/+both/two.m", "x = 1;\n"),
+            ("a/+late/one.m", "x = 1;\n"),
+            ("a/+late/+sub/one.m", "x = 1;\n"),
+            ("b/+late/README.md", "Fallback docs."),
+            ("b/+late/+sub/Contents.m", "% Subpackage docs.\n"),
+        ],
+    );
+    let mut index = scan(&[root.join("a"), root.join("b")]);
+    let doc = |index: &Index, name: &str| {
+        let entity = index.get(name).unwrap().expect(name);
+        entity.docstring.map(|d| d.value)
+    };
+    assert_eq!(doc(&index, "+both").as_deref(), Some("First docs."));
+    assert_eq!(doc(&index, "+late").as_deref(), Some("Fallback docs."));
+    let late = index.get("+late").unwrap().unwrap();
+    assert_eq!(
+        late.members["sub"].docstring.as_ref().unwrap().value,
+        "Subpackage docs."
+    );
+    index.rmpath(root.join("a"), false);
+    assert_eq!(doc(&index, "+both").as_deref(), Some("Second docs."));
+}
+
+#[test]
+fn class_folder_has_the_class_details_of_its_classdef() {
+    let root = scratch(
+        "folder-details",
+        &[(
+            "@Dev/Dev.m",
+            "classdef (Abstract) Dev < handle\n events\n  Ready\n end\n methods\n  function o = Dev()\n  end\n end\nend\n",
+        )],
+    );
+    let dev = scan(&[root]).get("Dev").unwrap().expect("Dev");
+    assert_eq!(dev.kind, Kind::ClassFolder);
+    assert_eq!(dev.bases().len(), 1);
+    assert_eq!(dev.bases()[0].text, "handle");
+    assert_eq!(dev.events(), ["Ready"]);
+    assert!(dev.attributes.contains("Abstract"));
+    assert!(dev.declares_constructor());
+}

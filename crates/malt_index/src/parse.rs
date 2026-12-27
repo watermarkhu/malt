@@ -10,7 +10,7 @@ use std::path::Path;
 
 use tree_sitter::{Node, Parser, Tree};
 
-use crate::comments::{comment_docstring, node_text};
+use crate::comments::{comment_docstring, member_docstring, node_text};
 use crate::config::ParserConfig;
 use crate::error::IndexError;
 use crate::expr::Expr;
@@ -388,17 +388,16 @@ impl Ctx<'_> {
             .filter(|c| matches!(c.kind(), "property" | "comment"))
             .collect();
         let mut properties: Vec<Entity> = Vec::new();
-        let mut pending: Option<Docstring> = None;
+        let before_mode = self.config.docstring_before_properties;
+        // The comments since the last property: they document it, or the next one.
+        let mut comments: Vec<Node> = Vec::new();
         for item in items {
             if item.kind() == "comment" {
-                let doc = comment_docstring(self.src, &[item]);
-                if self.config.docstring_before_properties {
-                    pending = doc;
-                } else if let (Some(doc), Some(last)) = (doc, properties.last_mut()) {
-                    last.docstring = Some(doc);
-                }
+                comments.push(item);
                 continue;
             }
+            let doc = member_docstring(self.src, &comments, before_mode);
+            comments.clear();
             let (name, detail) = self.property_parts(item);
             let mut entity = Entity::new(Kind::Property, &name);
             let (lineno, endlineno) = span(item);
@@ -407,10 +406,17 @@ impl Ctx<'_> {
             entity.path = Some(self.path.to_path_buf());
             entity.attributes = set.clone();
             entity.detail = Detail::Property(detail);
-            if self.config.docstring_before_properties {
-                entity.docstring = pending.take();
+            if before_mode {
+                entity.docstring = doc;
+            } else if let Some(last) = properties.last_mut() {
+                last.docstring = doc;
             }
             properties.push(entity);
+        }
+        if !before_mode {
+            if let Some(last) = properties.last_mut() {
+                last.docstring = member_docstring(self.src, &comments, false);
+            }
         }
         properties
     }
@@ -504,7 +510,7 @@ impl Ctx<'_> {
                 entity.lineno = Some(lineno);
                 entity.endlineno = Some(endlineno);
                 entity.path = Some(self.path.to_path_buf());
-                entity.docstring = comment_docstring(self.src, comments);
+                entity.docstring = member_docstring(self.src, comments, before_mode);
                 entity.detail = Detail::Enumeration {
                     value: Expr::from_nodes(self.src, values),
                 };
@@ -663,19 +669,23 @@ impl Ctx<'_> {
 
         // Where the next comment attaches: the input or output named here, or nothing.
         let mut current: Option<(Slot, String)> = None;
-        let mut pending: Option<Docstring> = None;
+        // The comments since the last argument: they document it, or the next one.
+        let mut comments: Vec<Node> = Vec::new();
         for item in named(block) {
+            if item.kind() == "comment" {
+                comments.push(item);
+                continue;
+            }
+            let doc = member_docstring(self.src, &comments, before_mode);
+            comments.clear();
+            // The documentation of this item, when the comments come before it.
+            let own = if before_mode {
+                doc
+            } else {
+                document(inputs, returns, &current, doc);
+                None
+            };
             match item.kind() {
-                "comment" => {
-                    let doc = comment_docstring(self.src, &[item]);
-                    if before_mode {
-                        pending = doc;
-                    } else if let (Some(doc), Some((slot, name))) = (doc, current.clone()) {
-                        if let Some(arg) = find_mut(inputs, returns, slot, &name) {
-                            arg.docstring = Some(doc);
-                        }
-                    }
-                }
                 "class_property" => {
                     // `opts.?Class.path`: a keyword argument whose class is a class path.
                     let text = self.text(item);
@@ -689,9 +699,7 @@ impl Ctx<'_> {
                     }
                     let mut arg = Argument::new(opts.trim(), ArgumentKind::KeywordOnly);
                     arg.type_ = Some(Expr::from_node_text(self.src, item, class_path));
-                    if before_mode {
-                        arg.docstring = pending.take();
-                    }
+                    arg.docstring = own;
                     upsert(inputs, arg);
                     current = Some((Slot::Input, opts.trim().to_string()));
                 }
@@ -700,7 +708,6 @@ impl Ctx<'_> {
                     let name_node = item.child_by_field_name("name");
                     let is_keyword = name_node.is_some_and(|n| n.kind() == "property_name");
                     let has_default = detail.default.is_some();
-                    let doc = if before_mode { pending.take() } else { None };
                     if is_keyword {
                         let options = name_node
                             .and_then(|n| named(n).first().map(|i| self.text(*i)))
@@ -708,7 +715,7 @@ impl Ctx<'_> {
                         inputs.retain(|a| a.name != options);
                         let mut arg = Argument::new(&name, ArgumentKind::KeywordOnly);
                         fill_argument(&mut arg, &detail);
-                        arg.docstring = doc;
+                        arg.docstring = own;
                         upsert(inputs, arg);
                         current = Some((Slot::Input, name));
                     } else {
@@ -725,7 +732,7 @@ impl Ctx<'_> {
                         if let Some(arg) = list.iter_mut().find(|a| a.name == name) {
                             arg.kind = kind;
                             fill_argument(arg, &detail);
-                            arg.docstring = doc;
+                            arg.docstring = own;
                             current = Some((slot, name));
                         } else {
                             // A name that is not in the signature is dropped, as maxx does.
@@ -735,6 +742,10 @@ impl Ctx<'_> {
                 }
                 _ => {}
             }
+        }
+        if !before_mode {
+            let doc = member_docstring(self.src, &comments, false);
+            document(inputs, returns, &current, doc);
         }
     }
 }
@@ -793,6 +804,20 @@ enum Slot {
     Output,
     /// A name that is not in the signature: its comments go nowhere.
     Detached,
+}
+
+/// Give the argument `current` names its docstring, when there are both.
+fn document(
+    inputs: &mut [Argument],
+    returns: &mut [Argument],
+    current: &Option<(Slot, String)>,
+    doc: Option<Docstring>,
+) {
+    if let (Some(doc), Some((slot, name))) = (doc, current) {
+        if let Some(arg) = find_mut(inputs, returns, *slot, name) {
+            arg.docstring = Some(doc);
+        }
+    }
 }
 
 fn find_mut<'a>(

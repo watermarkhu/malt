@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::IndexError;
 use crate::index::Index;
-use crate::model::{Entity, Kind};
+use crate::model::{Detail, Entity, Kind};
 
 /// A class in a hierarchy: its name as written, and the class when it resolves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,8 +36,8 @@ pub struct Inherited {
 
 impl Index {
     /// The classes of `class` in method resolution order. The first entry is `class`
-    /// itself, then its bases, each before its own bases. A class that is not a classdef
-    /// (a function or a class folder) has no bases and its order is itself alone.
+    /// itself, then its bases, each before its own bases. A class without a classdef (a
+    /// function, or a class folder without one) has no bases and its order is itself alone.
     pub fn mro(&self, class: &Entity) -> Result<Vec<Ancestor>, IndexError> {
         let start = Ancestor {
             name: class.name.clone(),
@@ -103,21 +103,35 @@ impl Index {
         Ok(out)
     }
 
-    /// A base as written, resolved to its classdef when it is on the path.
+    /// A base as written, resolved to its classdef (a file or a class folder) when it is
+    /// on the path. A file next to the class that is not a classdef, such as a method in
+    /// its class folder, does not hide a class on the path.
     fn resolve_base(&self, name: &str, dir: Option<&Path>) -> Result<Ancestor, IndexError> {
-        let found = match dir {
-            Some(dir) => self.get_from(name, dir)?,
-            None => self.get(name)?,
+        let mut found = match dir {
+            Some(dir) => self.get_from(name, dir)?.filter(is_classdef),
+            None => None,
         };
+        if found.is_none() {
+            found = self.get(name)?.filter(is_classdef);
+        }
         Ok(Ancestor {
             name: name.to_string(),
-            entity: found.filter(|e| e.kind == Kind::Class),
+            entity: found,
         })
     }
 }
 
-/// The folder that holds the file of `entity`, where its bases are looked up.
+/// Whether `entity` is a class with a classdef: a class file, or a class folder that has one.
+fn is_classdef(entity: &Entity) -> bool {
+    matches!(entity.detail, Detail::Class { .. })
+}
+
+/// The folder that holds the class file of `entity`, where its bases are looked up. The
+/// path of a class folder is that folder already.
 fn folder_of(entity: &Entity) -> Option<PathBuf> {
+    if entity.kind == Kind::ClassFolder {
+        return entity.path.clone();
+    }
     entity
         .path
         .as_deref()

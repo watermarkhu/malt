@@ -81,7 +81,7 @@ fn inherited_members_skip_overridden_names() {
 }
 
 #[test]
-fn class_folder_and_function_have_no_bases() {
+fn class_folder_without_a_classdef_has_no_bases() {
     let root = project(
         "plain",
         &[("@Money/Money.m", "function m = Money(a)\nm.a = a;\nend\n")],
@@ -110,5 +110,65 @@ fn cycle_is_an_error() {
     assert_eq!(
         index.inherited_members(&s).unwrap_err(),
         IndexError::CyclicBase("S -> S".into())
+    );
+}
+
+/// The names a class inherits, with the base each comes from.
+fn inherited(index: &Index, class: &str) -> Vec<(String, String)> {
+    let class = index.get(class).unwrap().unwrap();
+    let members = index.inherited_members(&class).unwrap();
+    members.into_iter().map(|i| (i.from, i.name)).collect()
+}
+
+// Ported from maxx PR 181 by awodij.
+#[test]
+fn class_folders_take_part_in_inheritance() {
+    let root = project(
+        "folders",
+        &[
+            (
+                "+pkg/@Base/Base.m",
+                "classdef Base < handle\n properties\n  BaseProp\n end\n methods\n  function inline(obj)\n  end\n end\nend\n",
+            ),
+            ("+pkg/@Base/external.m", "function external(obj)\nend\n"),
+            ("+pkg/Plain.m", "classdef Plain\n properties\n  PlainProp\n end\nend\n"),
+            ("+pkg/@Methods/helper.m", "function helper(obj)\nend\n"),
+            ("+pkg/Child.m", "classdef Child < pkg.Base\nend\n"),
+            ("+pkg/@Folder/Folder.m", "classdef Folder < pkg.Base\nend\n"),
+            ("+pkg/@OfPlain/OfPlain.m", "classdef OfPlain < pkg.Plain\nend\n"),
+            ("+pkg/Mixed.m", "classdef Mixed < pkg.Plain & pkg.Methods\nend\n"),
+        ],
+    );
+    let index = Index::scan(std::slice::from_ref(&root), &ParserConfig::default());
+    let from_base = ["BaseProp", "external", "inline"].map(|n| ("pkg.Base".into(), n.into()));
+    for class in ["pkg.Child", "pkg.Folder"] {
+        let entity = index.get(class).unwrap().unwrap();
+        let chain = index.mro(&entity).unwrap();
+        assert_eq!(names(&chain)[1..], ["pkg.Base", "handle"]);
+        assert_eq!(inherited(&index, class), from_base);
+    }
+    let from_plain = [("pkg.Plain".into(), "PlainProp".into())];
+    assert_eq!(inherited(&index, "pkg.OfPlain"), from_plain);
+    // A class folder without a classdef is kept by name only.
+    assert_eq!(inherited(&index, "pkg.Mixed"), from_plain);
+}
+
+#[test]
+fn method_file_in_a_class_folder_does_not_hide_a_base() {
+    let root = project(
+        "hidden",
+        &[
+            (
+                "Shape.m",
+                "classdef Shape\n properties\n  Area\n end\nend\n",
+            ),
+            ("@Disc/Disc.m", "classdef Disc < Shape\nend\n"),
+            ("@Disc/Shape.m", "function s = Shape(obj)\ns = 1;\nend\n"),
+        ],
+    );
+    let index = Index::scan(std::slice::from_ref(&root), &ParserConfig::default());
+    assert_eq!(
+        inherited(&index, "Disc"),
+        [("Shape".to_string(), "Area".to_string())]
     );
 }

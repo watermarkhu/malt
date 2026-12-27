@@ -461,3 +461,50 @@ end
     assert!(!parse("classdef Sample\nend\n").declares_constructor());
     assert!(!parse("function Sample()\nend\n").declares_constructor());
 }
+
+/// The docstring values of the named members or arguments.
+fn doc(docstring: &Option<malt_index::Docstring>) -> Option<&str> {
+    docstring.as_ref().map(|d| d.value.as_str())
+}
+
+// The next two tests are ported from maxx PR 182 by awodij.
+#[test]
+fn comments_before_members_keep_their_lines_and_do_not_leak() {
+    let e = parse_with(
+        "classdef Sample\n properties\n  % Section banner\n\n  % Line one\n  % Line two\n  Prop1\n  Prop2\n end\n enumeration\n  % Enum banner\n\n  % E one\n  % E two\n  E1\n  E2\n end\n methods\n  function obj = Sample(a, b, opts, extra)\n   arguments\n    % Argument banner\n\n    % A one\n    % A two\n    a double\n    b double\n    % Options\n    opts.?MyOpts\n    extra.?OtherOpts\n   end\n  end\n end\nend\n",
+        ParserConfig {
+            docstring_before_properties: true,
+            docstring_before_arguments: true,
+            docstring_before_enumerations: true,
+            ..ParserConfig::default()
+        },
+    );
+    let member = |name: &str| doc(&e.members[name].docstring);
+    assert_eq!(member("Prop1"), Some("Line one\nLine two"));
+    assert_eq!(member("Prop2"), None);
+    assert_eq!(member("E1"), Some("E one\nE two"));
+    assert_eq!(member("E2"), None);
+    let args = &function(&e.members["Sample"]).arguments;
+    assert_eq!(doc(&arg(args, "a").docstring), Some("A one\nA two"));
+    assert_eq!(doc(&arg(args, "b").docstring), None);
+    assert_eq!(doc(&arg(args, "opts").docstring), Some("Options"));
+    assert_eq!(doc(&arg(args, "extra").docstring), None);
+}
+
+#[test]
+fn comments_after_members_keep_their_lines_and_stop_at_a_blank_line() {
+    let e = parse(
+        "classdef Sample\n properties\n  Prop1 % P one\n  % P two\n  Prop2 %#ok<INUSD>\n  Prop3 % P three\n\n  % Next section\n  Prop4\n  Prop5 % P five\n\n  % Closing note\n end\n methods\n  function obj = Sample(a, b, c, d)\n   arguments\n    a double % A one\n    % A two\n    b double %#ok<INUSD>\n    c double % C\n\n    % Next section\n    d double % D\n\n    % Closing note\n   end\n  end\n end\nend\n",
+    );
+    let member = |name: &str| doc(&e.members[name].docstring);
+    assert_eq!(member("Prop1"), Some("P one\nP two"));
+    assert_eq!(member("Prop2"), None);
+    assert_eq!(member("Prop3"), Some("P three"));
+    assert_eq!(member("Prop4"), None);
+    assert_eq!(member("Prop5"), Some("P five"));
+    let args = &function(&e.members["Sample"]).arguments;
+    assert_eq!(doc(&arg(args, "a").docstring), Some("A one\nA two"));
+    assert_eq!(doc(&arg(args, "b").docstring), None);
+    assert_eq!(doc(&arg(args, "c").docstring), Some("C"));
+    assert_eq!(doc(&arg(args, "d").docstring), Some("D"));
+}

@@ -203,9 +203,10 @@ pub struct LiveSection {
 /// What an entity is, beyond its common fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Detail {
-    /// No extra fields (folders, packages, class folders, scripts).
+    /// No extra fields (folders, packages, scripts, class folders without a classdef).
     None,
-    /// A classdef class: its superclasses, as written, its events and its constructor.
+    /// A classdef class, or a class folder with a classdef: its superclasses, as written,
+    /// its events and its constructor.
     Class {
         /// The superclasses, in order.
         bases: Vec<Expr>,
