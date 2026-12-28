@@ -1,0 +1,60 @@
+/* The colors and sizes of the site, for the light and the dark theme. The other stylesheets take theirs from here. */
+
+:root {
+  /* MathWorks blue and orange */
+  --vp-c-brand-1: #1565c0;
+  --vp-c-brand-2: #0d47a1;
+  --vp-c-brand-3: #1976d2;
+  --vp-c-brand-soft: rgba(21, 101, 192, 0.14);
+  --vp-c-accent: #f57f17;
+  --vp-c-accent-soft: rgba(245, 127, 23, 0.14);
+
+  /* Buttons have white text, so they stay dark blue in both themes */
+  --vp-button-brand-hover-bg: #0d47a1;
+  --vp-button-brand-active-bg: #0d47a1;
+
+  /* The severities of findings */
+  --malt-error: #d02f35;
+  --malt-warning: #b45309;
+  --malt-info: #1f6fd1;
+
+  /* Windows and code blocks */
+  --malt-win-bg: var(--vp-code-block-bg);
+  --malt-win-bar: #ebedf0;
+  --malt-win-border: var(--vp-c-divider);
+  --malt-win-line: var(--vp-c-divider);
+  --malt-win-text: var(--vp-c-text-1);
+  --malt-win-muted: var(--vp-c-text-2);
+  --malt-win-dot: rgba(60, 60, 67, 0.22);
+
+  --malt-radius: 14px;
+  --malt-radius-small: 10px;
+}
+
+.dark {
+  --vp-c-brand-1: #64b5f6;
+  --vp-c-brand-2: #90caf9;
+  --vp-c-brand-soft: rgba(100, 181, 246, 0.16);
+  --vp-code-block-bg: #0f141c;
+}
+
+/* A window with .malt-window-dark looks the same in the light theme */
+.dark,
+.malt-window-dark {
+  --malt-error: #ff7b7b;
+  --malt-warning: #f5b544;
+  --malt-info: #6aa8ff;
+
+  --malt-win-bg: #0f141c;
+  --malt-win-bar: #161d28;
+  --malt-win-border: #263142;
+  --malt-win-line: rgba(255, 255, 255, 0.08);
+  --malt-win-text: #e3e8ef;
+  --malt-win-muted: #8d98a8;
+  --malt-win-dot: rgba(255, 255, 255, 0.16);
+}
+
+/* On a white page the same border would stand out more */
+:root:not(.dark) .malt-window-dark {
+  --malt-win-border: #1e2733;
+}

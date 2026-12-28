@@ -15,7 +15,7 @@ type MarkdownItLike = {
 
 /**
  * markdown-it plugin that renders `title="..."` from a fenced code block's
- * info string as a `.vp-code-title` caption above the code block:
+ * info string as the title bar of a window (theme/styles/ui.css) above the code block:
  *
  *     ```toml title=".malt.toml"
  *
@@ -33,6 +33,10 @@ export function codeTitles(md: MarkdownItLike): void {
     }
     token.info = info.replace(/\btitle="[^"]*"/, '').trim()
     const title = md.utils.escapeHtml(match[1])
-    return `<div class="vp-code-title">${title}</div>` + fence(tokens, idx, options, env, self)
+    const bar =
+      '<div class="vp-code-title malt-window-bar">' +
+      '<span class="malt-dots" aria-hidden="true"><i></i><i></i><i></i></span>' +
+      `<span class="malt-window-title">${title}</span></div>`
+    return bar + fence(tokens, idx, options, env, self)
   }
 }

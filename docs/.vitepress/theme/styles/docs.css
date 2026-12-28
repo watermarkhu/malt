@@ -1,0 +1,87 @@
+/* The Markdown pages, on top of the default theme of VitePress */
+
+/* Page header icon (from frontmatter `icon: lucide/...`) */
+.page-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 16px;
+  border-radius: var(--malt-radius);
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+}
+
+/* Code blocks have the look of the windows in ui.css */
+
+.vp-doc div[class*='language-'] {
+  border: 1px solid var(--malt-win-border);
+}
+
+@media (min-width: 640px) {
+  .vp-doc div[class*='language-'] {
+    border-radius: var(--malt-radius-small);
+  }
+}
+
+/* The bar with the title, from `title="..."` after the language of a block (plugins/code-titles.ts) */
+
+.vp-doc .vp-code-title {
+  min-height: 38px;
+  margin: 16px -24px 0;
+  border: 1px solid var(--malt-win-border);
+  border-bottom: none;
+}
+
+@media (min-width: 640px) {
+  .vp-doc .vp-code-title {
+    margin: 16px 0 0;
+    border-radius: var(--malt-radius-small) var(--malt-radius-small) 0 0;
+  }
+}
+
+.vp-doc .vp-code-title + div[class*='language-'] {
+  margin-top: 0;
+  border-top-color: var(--malt-win-line);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+/* The tabs of a code group are its bar */
+
+.vp-doc .vp-code-group .tabs {
+  border: 1px solid var(--malt-win-border);
+  border-bottom: none;
+  background-color: var(--malt-win-bar);
+}
+
+.vp-doc .vp-code-group .tabs label {
+  line-height: 38px;
+  font-size: 13px;
+}
+
+.vp-doc .vp-code-group div[class*='language-'] {
+  border-top: none;
+}
+
+@media (min-width: 640px) {
+  .vp-doc .vp-code-group .tabs {
+    border-radius: var(--malt-radius-small) var(--malt-radius-small) 0 0;
+  }
+}
+
+/* A marked line of a diff is colored over the full width of the block */
+
+.vp-doc .diff-line-add,
+.vp-doc .diff-line-remove {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: calc(100% + 48px);
+  margin: 0 -24px;
+  padding: 0 24px;
+}
+
+.vp-doc .language-malt-output > .lang {
+  display: none;
+}

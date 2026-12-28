@@ -435,7 +435,7 @@ The values are whole numbers; sizes may also be strings with a unit: `"512 KiB"`
 
 A file that stops the analysis gets one diagnostic and is skipped, and the run goes on with the other files; the exit code is `1`:
 
-```text
+```malt-output
 big.m:1:1 [E] MALT_TOO_BIG: malt did not analyze this file: it is 6 MiB (6291456 bytes) and malt's limit is 5 MiB (5242880 bytes) (max_file_size). To analyze it, raise max_file_size under [lint.limits] in .malt.toml; larger files can use very large amounts of memory. This is not a MATLAB message.
 ```
 

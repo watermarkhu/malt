@@ -67,7 +67,7 @@ Output format:
 
 Example:
 
-```text
+```malt-output
 src/compute.m:2:5 [I] NOPTS: Add a semicolon after the statement to hide the output (in a script).
 ```
 
@@ -81,7 +81,7 @@ malt --fix src/compute.m
 
 Output:
 
-```text
+```malt-output
 Fixed 2 issues in src/compute.m
 src/compute.m:7:1 [W] NASGU: Value assigned to variable might be unused.
 

@@ -197,32 +197,32 @@ onBeforeUnmount(() => {
 
 <template>
   <div id="malt-playground">
-    <div v-if="loading" class="pg-status pg-loading">Loading malt-wasm…</div>
-    <div v-else-if="loadError" class="pg-status pg-error">{{ loadError }}</div>
+    <div v-if="loading" class="pg-status">Loading malt-wasm…</div>
+    <div v-else-if="loadError" class="pg-status pg-error is-error">{{ loadError }}</div>
 
     <template v-else>
       <div class="pg-toolbar">
         <span class="pg-version">malt v{{ version }}</span>
         <div class="pg-toolbar-right">
-          <select v-model="exampleKey" class="pg-select" @change="loadExample">
+          <select v-model="exampleKey" class="malt-button malt-button-small pg-select" @change="loadExample">
             <option value="">Load an example…</option>
             <option value="common">Common issues</option>
             <option value="prealloc">Loop preallocation</option>
             <option value="class">Class design</option>
             <option value="clean">Clean document</option>
           </select>
-          <button class="pg-btn pg-btn-primary" :disabled="fixDisabled" @click="applyFixes">
+          <button class="malt-button malt-button-small malt-button-brand" :disabled="fixDisabled" @click="applyFixes">
             Fix all
           </button>
-          <button class="pg-btn" @click="clearAll">Clear</button>
+          <button class="malt-button malt-button-small" @click="clearAll">Clear</button>
         </div>
       </div>
 
       <div class="pg-config">
-        <button class="pg-btn pg-config-toggle" @click="showConfig = !showConfig">
+        <button class="malt-button malt-button-small pg-config-toggle" @click="showConfig = !showConfig">
           {{ showConfig ? '▾' : '▸' }} .malt.toml configuration
         </button>
-        <div v-if="showConfig" class="pg-config-body">
+        <div v-if="showConfig" class="malt-window pg-config-body">
           <MonacoEditor
             v-model="tomlInput"
             language="toml"
@@ -230,40 +230,41 @@ onBeforeUnmount(() => {
             @change="onTomlChange"
           />
           <div class="pg-config-footer">
-            <span v-if="configError" class="pg-config-error">{{ configError }}</span>
+            <span v-if="configError" class="pg-config-error is-error">{{ configError }}</span>
             <span v-else class="pg-meta">Applied automatically</span>
-            <button class="pg-btn" @click="resetToml">Reset</button>
+            <button class="malt-button malt-button-small" @click="resetToml">Reset</button>
           </div>
         </div>
       </div>
 
       <div class="pg-panels">
-        <div class="pg-panel">
-          <div class="pg-panel-header">
-            <span>MATLAB input</span>
+        <div class="malt-window pg-panel">
+          <div class="malt-window-bar">
+            <span class="malt-window-title">MATLAB input</span>
             <span class="pg-meta">{{ charCount }}</span>
           </div>
           <MonacoEditor v-model="input" language="matlab" @change="onInput" />
         </div>
-        <div class="pg-panel">
-          <div class="pg-panel-header">
-            <span>Warnings</span>
+        <div class="malt-window pg-panel">
+          <div class="malt-window-bar">
+            <span class="malt-window-title">Warnings</span>
             <span class="pg-meta">{{ warningCount }}</span>
           </div>
           <div class="pg-results">
-            <div v-if="warnings.length === 0" class="pg-empty pg-clean">No issues found</div>
+            <div v-if="warnings.length === 0" class="pg-empty">No issues found</div>
             <div
               v-for="(w, i) in warnings"
               :key="`${w.line}:${w.column}:${w.rule_id}:${i}`"
-              class="pg-warning"
+              class="pg-finding"
+              :class="`is-${w.severity.toLowerCase()}`"
             >
-              <div class="pg-warning-header">
-                <span class="pg-rule-badge">{{ w.rule_id || 'unknown' }}</span>
-                <span class="pg-severity" :class="w.severity">{{ w.severity }}</span>
+              <div class="pg-finding-header">
+                <span class="pg-rule">{{ w.rule_id || 'unknown' }}</span>
+                <span class="malt-chip">{{ w.severity }}</span>
                 <span class="pg-location">Line {{ w.line }}:{{ w.column }}</span>
-                <span v-if="w.fix" class="pg-fix-badge">auto-fix</span>
+                <span v-if="w.fix" class="pg-fix">auto-fix</span>
               </div>
-              <div class="pg-warning-message">{{ w.message }}</div>
+              <div class="pg-finding-message">{{ w.message }}</div>
             </div>
           </div>
         </div>
@@ -273,227 +274,157 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* The layout only: the buttons, windows, chips and colors are in ../styles */
 #malt-playground {
   margin-top: 1rem;
-  font-family: var(--vp-font-family-base, inherit);
 }
 
 .pg-status {
   padding: 1rem;
-  border-radius: 4px;
-  font-size: 0.85rem;
+  border: 1px solid var(--malt-win-border);
+  border-radius: var(--malt-radius-small);
+  background: var(--malt-win-bg);
+  color: var(--malt-win-muted);
+  font-size: 14px;
   text-align: center;
 }
-.pg-loading {
-  background: var(--vp-code-block-bg, #f5f5f5);
-  color: var(--vp-c-text-2, #666);
-}
+
 .pg-error {
-  background: #fff0f0;
-  color: #c0392b;
-  border: 1px solid #f5c6cb;
+  border-color: var(--malt-severity);
+  background: color-mix(in srgb, var(--malt-severity) 9%, transparent);
+  color: var(--malt-severity);
 }
 
 .pg-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
-  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
 }
+
 .pg-toolbar-right {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
   flex-wrap: wrap;
-}
-.pg-version {
-  font-size: 0.75rem;
-  color: var(--vp-c-text-2, #888);
-  font-family: var(--vp-font-family-mono, monospace);
+  align-items: center;
+  gap: 8px;
 }
 
+.pg-version,
+.pg-meta,
+.pg-location {
+  color: var(--malt-win-muted);
+  font-family: var(--vp-font-family-mono);
+  font-size: 12.5px;
+}
+
+/* A select has its own arrow, which needs the appearance of the browser */
 .pg-select {
-  font-size: 0.8rem;
-  padding: 0.3rem 0.5rem;
-  border: 1px solid var(--vp-c-divider, #ddd);
-  border-radius: 4px;
-  background: var(--vp-c-bg, #fff);
-  color: var(--vp-c-text-1, #333);
+  appearance: auto;
+  font-family: inherit;
   cursor: pointer;
 }
 
-.pg-btn {
-  font-size: 0.8rem;
-  padding: 0.35rem 0.85rem;
-  border: 1px solid var(--vp-c-divider, #ddd);
-  border-radius: 4px;
-  background: var(--vp-c-bg, #fff);
-  color: var(--vp-c-text-1, #333);
-  cursor: pointer;
-  transition: opacity 0.15s;
+.pg-config {
+  margin-bottom: 12px;
 }
-.pg-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+
+.pg-config-toggle {
+  width: 100%;
+  font-family: var(--vp-font-family-mono);
 }
-.pg-btn-primary {
-  background: var(--vp-c-brand-1, #1565c0);
-  color: var(--vp-c-bg, #fff);
-  border-color: transparent;
+
+.pg-config-body {
+  margin-top: 8px;
 }
-.pg-btn-primary:not(:disabled):hover {
-  opacity: 0.85;
+
+.pg-config-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--malt-win-line);
+  background: var(--malt-win-bar);
+}
+
+.pg-config-error {
+  color: var(--malt-severity);
+  font-size: 13px;
 }
 
 .pg-panels {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
+  gap: 16px;
 }
-@media (max-width: 768px) {
+
+@media (min-width: 769px) {
   .pg-panels {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 .pg-panel {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--vp-c-divider, #ddd);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--vp-c-bg, #fff);
   min-height: 460px;
 }
 
-.pg-panel-header {
-  display: flex;
+.pg-panel .malt-window-bar {
   justify-content: space-between;
-  align-items: center;
-  padding: 0.5rem 0.75rem;
-  background: var(--vp-code-block-bg, #f5f5f5);
-  border-bottom: 1px solid var(--vp-c-divider, #ddd);
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--vp-c-text-2, #555);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.pg-meta {
-  font-weight: 400;
-  font-size: 0.75rem;
-  color: var(--vp-c-text-2, #888);
-  text-transform: none;
-  letter-spacing: 0;
-}
-
-.pg-config {
-  margin-bottom: 0.75rem;
-}
-.pg-config-toggle {
-  width: 100%;
-  text-align: left;
-  font-family: var(--vp-font-family-mono, monospace);
-}
-.pg-config-body {
-  margin-top: 0.5rem;
-  border: 1px solid var(--vp-c-divider, #ddd);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--vp-c-bg, #fff);
-}
-.pg-config-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.5rem 0.75rem;
-  border-top: 1px solid var(--vp-c-divider, #ddd);
-}
-.pg-config-error {
-  font-size: 0.8rem;
-  color: #c0392b;
+  padding-right: 14px;
 }
 
 .pg-monaco {
   flex: 1;
 }
 
+/* Monaco sets these from its theme: give the editor the background of the window it is in */
+.pg-monaco :deep(.monaco-editor) {
+  --vscode-editor-background: var(--malt-win-bg) !important;
+  --vscode-editorGutter-background: var(--malt-win-bg) !important;
+}
+
 .pg-results {
   flex: 1;
   min-height: 360px;
+  padding: 8px 0;
   overflow-y: auto;
-  padding: 0.5rem;
 }
 
-.pg-warning {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.5rem 0.6rem;
-  border-radius: 4px;
-  margin-bottom: 0.4rem;
-  border-left: 3px solid var(--vp-c-accent, #f57f17);
-  background: var(--vp-code-block-bg, #fafafa);
-  font-size: 0.82rem;
-}
-.pg-warning:last-child {
-  margin-bottom: 0;
+.pg-finding {
+  padding: 8px 14px;
+  border-left: 3px solid var(--malt-severity);
 }
 
-.pg-warning-header {
+.pg-finding + .pg-finding {
+  border-top: 1px solid var(--malt-win-line);
+}
+
+.pg-finding-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 4px 10px;
 }
 
-.pg-rule-badge {
-  font-family: var(--vp-font-family-mono, monospace);
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 0.1rem 0.4rem;
-  border-radius: 3px;
-  background: var(--vp-c-brand-1, #1565c0);
-  color: var(--vp-c-bg, #fff);
-  white-space: nowrap;
+.pg-rule {
+  color: var(--malt-severity);
+  font-family: var(--vp-font-family-mono);
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
-.pg-severity {
-  font-size: 0.68rem;
-  padding: 0.1rem 0.35rem;
-  border-radius: 3px;
-  background: #e8f5e9;
-  color: #2e7d32;
-}
-.pg-severity.Error {
-  background: #fdecea;
-  color: #c0392b;
-}
-.pg-severity.Info {
-  background: #e3f2fd;
-  color: #1565c0;
-}
-
-.pg-location {
-  font-family: var(--vp-font-family-mono, monospace);
-  font-size: 0.72rem;
-  color: var(--vp-c-text-2, #888);
-}
-
-.pg-fix-badge {
-  font-size: 0.68rem;
-  padding: 0.1rem 0.35rem;
-  border-radius: 3px;
-  background: #fff3e0;
-  color: #e65100;
+.pg-fix {
   margin-left: auto;
+  color: var(--vp-c-brand-1);
+  font-size: 12.5px;
+  font-weight: 500;
 }
 
-.pg-warning-message {
-  color: var(--vp-c-text-1, #333);
-  line-height: 1.4;
+.pg-finding-message {
+  margin-top: 4px;
+  font-size: 13.5px;
+  line-height: 1.5;
 }
 
 .pg-empty {
@@ -502,14 +433,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   height: 100%;
   min-height: 200px;
-  color: var(--vp-c-text-2, #888);
-  font-size: 0.85rem;
-  text-align: center;
-  padding: 1rem;
-}
-
-.pg-clean {
-  color: #2e7d32;
-  font-weight: 500;
+  color: var(--malt-win-muted);
+  font-size: 14px;
 }
 </style>

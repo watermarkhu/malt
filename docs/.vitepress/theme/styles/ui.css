@@ -1,0 +1,158 @@
+/* The parts that the home page, the playground and the docs pages share.
+   Adapted from the landing page of arbitre (https://github.com/jdx/arbitre), MIT License, Copyright (c) 2026 jdx. */
+
+/* Severities: what is inside takes the color as --malt-severity */
+
+.is-error {
+  --malt-severity: var(--malt-error);
+}
+
+.is-warning {
+  --malt-severity: var(--malt-warning);
+}
+
+.is-info {
+  --malt-severity: var(--malt-info);
+}
+
+/* A small label, in the color of a severity when it is in one */
+
+.malt-chip {
+  --malt-chip: var(--malt-severity, var(--vp-c-brand-1));
+
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--malt-chip) 28%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--malt-chip) 9%, transparent);
+  color: var(--malt-chip);
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+a.malt-chip:hover {
+  border-color: var(--malt-chip);
+  text-decoration: none;
+}
+
+/* Buttons */
+
+.malt-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: var(--malt-radius-small);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    border-color 0.2s,
+    color 0.2s,
+    background-color 0.2s;
+}
+
+.malt-button:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.malt-button-brand,
+.malt-button-brand:hover {
+  border-color: var(--vp-button-brand-bg);
+  background: var(--vp-button-brand-bg);
+  color: var(--vp-button-brand-text);
+}
+
+.malt-button-brand:hover {
+  border-color: var(--vp-button-brand-hover-bg);
+  background: var(--vp-button-brand-hover-bg);
+}
+
+.malt-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.malt-button-small {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13.5px;
+}
+
+/* Windows: an editor, a terminal or a panel. They follow the theme, or are always dark with .malt-window-dark */
+
+.malt-window {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--malt-win-border);
+  border-radius: var(--malt-radius);
+  background: var(--malt-win-bg);
+  color: var(--malt-win-text);
+}
+
+.malt-window-dark {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06) inset,
+    0 28px 56px -24px rgba(8, 28, 58, 0.5),
+    0 12px 24px -16px rgba(8, 28, 58, 0.35);
+}
+
+.dark .malt-window-dark {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 28px 64px -24px rgba(0, 0, 0, 0.8);
+}
+
+.malt-window-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--malt-win-line);
+  background: var(--malt-win-bar);
+}
+
+.malt-dots {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.malt-dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--malt-win-dot);
+}
+
+.malt-window-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--malt-win-muted);
+  font-family: var(--vp-font-family-mono);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The lines that highlight.ts marks in a diff */
+
+.diff-line-add {
+  background: rgba(46, 160, 67, 0.16);
+}
+
+.diff-line-remove {
+  background: rgba(248, 81, 73, 0.15);
+}

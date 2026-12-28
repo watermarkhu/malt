@@ -1,4 +1,4 @@
-// Syntax highlighting for the code blocks of the home page (theme/components/HomePage.vue).
+// Syntax highlighting for the output of malt and for diffs, on the home page and in the docs.
 // Adapted from arbitre (https://github.com/jdx/arbitre), MIT License, Copyright (c) 2026 jdx.
 import type { MarkdownOptions } from 'vitepress'
 
