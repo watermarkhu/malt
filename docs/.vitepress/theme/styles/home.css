@@ -620,14 +620,12 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   line-height: 20px;
-  text-transform: uppercase;
 }
 
 /* A section that is named after its command */
 .mh-kicker-command {
   font-size: 13.5px;
   letter-spacing: 0;
-  text-transform: none;
 }
 
 .mh-kicker-command::before {

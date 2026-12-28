@@ -4,6 +4,10 @@ icon: lucide/badge-check
 
 # How malt is verified
 
+<script setup>
+import { data as conformance } from './.vitepress/fixtures.data'
+</script>
+
 Under its default configuration, malt reports what MATLAB R2026b's Code
 Analyzer reports, no more and no less. MATLAB is the ground truth: every
 behaviour claim was probed against a running `checkcode` (R2026b). The probes,
@@ -17,7 +21,7 @@ working log of the conformance work (also on
 malt's findings with `tests/fixtures/matlab_expected.tsv`, the recorded output
 of MATLAB's own analyzer:
 
-- nearly 800 fixtures, written to exercise each check: hand-written shapes,
+- {{ conformance.fixtures }} fixtures, written to exercise each check: hand-written shapes,
   corpora of fresh files (`corpus1/` to `corpus4/`), the later probe rounds
   (`corpus14/`, `corpus15/`) and real code (see below).
 - The TSV holds only facts (file, line, check ID), recorded against the
@@ -45,8 +49,7 @@ a running MATLAB the same question over the same fixtures and compares the
 answers: the recorded findings must equal what `checkcode` reports today, the
 release must still be `R2026b`, and the message text of every finding must
 match MATLAB's word for word (only SYNER's token text may differ; `tests/matlab/message_allowlist.tsv`
-tracks each accepted difference). At the last full run: 2795 recorded findings
-agree with live MATLAB, 0 message differences, 20 accepted.
+tracks each accepted difference). It covers all {{ conformance.findings }} recorded findings.
 
 In CI (the `matlab` job), a `matlab-actions/run-command` step runs the
 generator script (`tests/matlab/generate_checkcode.m`) in one MATLAB session,

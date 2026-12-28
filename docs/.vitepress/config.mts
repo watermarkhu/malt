@@ -2,8 +2,8 @@ import { defineConfig } from 'vitepress'
 import { diffLines, maltOutput } from './highlight'
 import { codeTitles } from './plugins/code-titles'
 
-const cratesIconSvg =
-  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Zm0 2.2L5.3 8.1 12 11.3l6.7-3.2L12 4.7Zm-8 4.9v7.2l7 3.5v-7.2l-7-3.5Zm16 0-7 3.5v7.2l7-3.5V9.6Z" fill="currentColor"/></svg>'
+// The logo of crates.io (https://github.com/rust-lang/crates.io), which the icon set of VitePress does not have
+const cratesIcon = '<svg viewBox="0 0 64 64"><image href="/malt/crates-io.png" width="64" height="64"/></svg>'
 
 export default defineConfig({
   lang: 'en-US',
@@ -157,8 +157,10 @@ export default defineConfig({
     },
     lastUpdated: { text: 'Updated' },
     socialLinks: [
-      { icon: 'github', link: 'https://github.com/watermarkhu/malt' },
-      { icon: { svg: cratesIconSvg }, link: 'https://crates.io/crates/malt' },
+      { icon: 'github', link: 'https://github.com/watermarkhu/malt', ariaLabel: 'GitHub' },
+      { icon: { svg: cratesIcon }, link: 'https://crates.io/crates/malt-cli', ariaLabel: 'crates.io' },
+      { icon: 'pypi', link: 'https://pypi.org/project/malt/', ariaLabel: 'PyPI' },
+      { icon: 'npm', link: 'https://www.npmjs.com/package/malt-wasm', ariaLabel: 'npm' },
     ],
     footer: {
       message: 'Copyright © 2026 Mark Shui Hu',

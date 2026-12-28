@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // The landing page (docs/index.md). The code blocks stay in index.md and fill the slots of this component.
-// home.data.ts reads the findings of the demo and the number of checks at build time.
+// home.data.ts reads the findings of the demo and the number of checks at build time, and fixtures.data.ts
+// the number of fixtures.
 import { computed, onUnmounted, ref } from 'vue'
 import { withBase } from 'vitepress'
+import { data as conformance } from '../../fixtures.data'
 import { data as home, type Severity } from '../../home.data'
 
 const installCommand = 'uv tool install malt'
@@ -66,7 +68,7 @@ const ruleGroups = [
   {
     severity: 'error',
     name: 'Errors',
-    text: 'Code that MATLAB refuses to run or that cannot do what it says: syntax errors, broken language rules and likely bugs.',
+    text: 'Code that MATLAB refuses to run or that cannot do what it says:',
     pages: [
       ['Syntax errors', '/rules/syntax-errors'],
       ['Language specification', '/rules/language-spec'],
@@ -76,7 +78,7 @@ const ruleGroups = [
   {
     severity: 'warning',
     name: 'Warnings',
-    text: 'Code that runs today and bites later: unused and unset variables, removed functions and practices to avoid.',
+    text: 'Code that runs today and bites later:',
     pages: [
       ['Unused constructions', '/rules/unused'],
       ['Unset variables', '/rules/unset-variables'],
@@ -87,7 +89,7 @@ const ruleGroups = [
   {
     severity: 'info',
     name: 'Suggestions',
-    text: 'Code that could be faster, clearer or more modern: slow patterns, needless syntax and functions with a better replacement.',
+    text: 'Code that could be faster, clearer or more modern:',
     pages: [
       ['Performance', '/rules/performance'],
       ['Readability', '/rules/readability'],
@@ -242,7 +244,7 @@ const ruleGroups = [
           <a href="#fix">
             <span class="mh-verb-name">Fix</span>
             <code class="mh-verb-command">malt --fix</code>
-            <span class="mh-verb-text">Safe fixes are applied for you, the rest only when you ask.</span>
+            <span class="mh-verb-text">Safe fixes that malt is certain can be automatically applied.</span>
           </a>
         </li>
         <li>
@@ -256,7 +258,7 @@ const ruleGroups = [
           <a href="#pre-commit">
             <span class="mh-verb-name">Guard</span>
             <code class="mh-verb-command">git commit</code>
-            <span class="mh-verb-text">A gate on every commit, whether you or an agent wrote it.</span>
+            <span class="mh-verb-text">A gate on every commit, created by you or your agent</span>
           </a>
         </li>
       </ol>
@@ -264,11 +266,11 @@ const ruleGroups = [
 
     <section id="check" class="mh-section" aria-labelledby="mh-check-title">
       <p class="mh-kicker mh-kicker-command">malt</p>
-      <h2 id="mh-check-title">The checks you know from MATLAB</h2>
+      <h2 id="mh-check-title">The checks you know from Code Analyzer</h2>
       <p class="mh-section-lede">
-        The check IDs and messages are those of the Code Analyzer. Nearly 800 fixtures with recorded R2026b results
-        hold malt to them, and CI compares it with a live <code>checkcode</code>. The docs say
-        <a :href="withBase('/verification')">which checks are verified and which are best-effort</a>.
+        The check IDs and messages are those of the <a href="https://www.mathworks.com/help/matlab/ref/codeanalyzer-app.html">MATLAB Code Analyzer</a>.
+        The behavior is tested using {{ conformance.fixtures }} fixtures against MATLAB R2026b Code Analyzer's results.
+        Check the docs for <a :href="withBase('/verification')">which checks are verified and which are best-effort</a>.
       </p>
       <div class="mh-cards mh-cards-3">
         <article v-for="g in ruleGroups" :key="g.name" class="mh-card" :class="`is-${g.severity}`">
@@ -283,7 +285,6 @@ const ruleGroups = [
       </div>
       <p class="mh-links">
         <a :href="withBase('/rules')">See every rule →</a>
-        <a :href="withBase('/monkeyproof')">The MonkeyProof coding standard →</a>
       </p>
     </section>
 
@@ -292,13 +293,12 @@ const ruleGroups = [
         <p class="mh-kicker mh-kicker-command">malt --fix</p>
         <h2 id="mh-fix-title">Fixes, not just findings</h2>
         <p class="mh-section-lede">
-          <code>malt --fix</code> repairs the findings that have a safe fix, and repeats until nothing changes. What it
-          cannot fix, it reports.
+          <code>malt --fix</code> repairs the findings that have a safe fix.
         </p>
         <ul class="mh-points">
           <li>Safe fixes keep the meaning of the code.</li>
+          <li>Recursive fixing ensures that all fixes are applied until nothing changes.</li>
           <li><code>--unsafe-fixes</code> adds the ones that may change behaviour, such as <code>str2num</code> to <code>str2double</code>.</li>
-          <li>A file is rewritten only when something was fixed.</li>
         </ul>
         <a class="mh-more" :href="withBase('/usage/cli#apply-fixes')">How fixes work →</a>
       </div>
@@ -319,17 +319,20 @@ const ruleGroups = [
     <section id="configure" class="mh-section mh-split" aria-labelledby="mh-configure-title">
       <div class="mh-split-copy">
         <p class="mh-kicker">.malt.toml</p>
-        <h2 id="mh-configure-title">As strict as your project</h2>
+        <h2 id="mh-configure-title">As strict as you want</h2>
         <p class="mh-section-lede">
-          malt works without a configuration. Add a <code>.malt.toml</code> to pick a preset, turn categories and
+          Add a <code>.malt.toml</code> to pick a preset, turn categories and
           rules up, down or off, and leave files out.
         </p>
         <ul class="mh-points">
-          <li>Four presets: <code>mathworks</code>, <code>recommended</code>, <code>all</code> and <code>monkeyproof</code>.</li>
-          <li>It also reads MATLAB's own <code>codeAnalyzerConfiguration.json</code>.</li>
+          <li>Four presets: <code>mathworks</code>, <code>recommended</code>, <code>monkeyproof</code> and <code>all</code>.</li>
+          <li>It also reads MATLAB's own <code>codeAnalyzerConfiguration.json</code> and <code>matlab.toml</code></li>
           <li><code>--strict-config</code> makes a misspelled rule an error.</li>
         </ul>
-        <a class="mh-more" :href="withBase('/configuration')">Every option →</a>
+        <p class="mh-links">
+          <a class="mh-more" :href="withBase('/configuration')">Every option →</a>
+          <a class="mh-more" :href="withBase('/monkeyproof')">The MonkeyProof coding standard →</a>
+        </p>
       </div>
       <div class="malt-window malt-window-dark mh-code-window">
         <div class="malt-window-bar">
@@ -348,13 +351,12 @@ const ruleGroups = [
     <section id="pre-commit" class="mh-section mh-split" aria-labelledby="mh-pre-commit-title">
       <div class="mh-split-copy">
         <p class="mh-kicker mh-kicker-command">git commit</p>
-        <h2 id="mh-pre-commit-title">Your agent writes the code. The hook checks it.</h2>
+        <h2 id="mh-pre-commit-title">Quality gate for you and your agents</h2>
         <p class="mh-section-lede">
-          Coding agents write more code than anyone can read line by line. A pre-commit hook lints all of it, at the
+          A pre-commit hook lints all of the slop created by your agent, at the
           moment when a mistake is still cheap to fix.
         </p>
         <ul class="mh-points">
-          <li>A prompt is a request. A hook runs on every commit, whatever the agent remembers.</li>
           <li>A blocked commit names the line, the rule and the reason, so the agent can fix it and try again.</li>
           <li>Safe fixes are applied without spending a model call on a missing semicolon.</li>
           <li>Reviewers get to read for design and correctness, not for lint.</li>
@@ -381,12 +383,13 @@ const ruleGroups = [
         <p class="mh-kicker">Integrations</p>
         <h2 id="mh-automate-title">And again in CI</h2>
         <p class="mh-section-lede">
-          A local hook can be skipped, a required check cannot. The malt action annotates the changed lines of a pull request and writes a job summary. It needs no install
-          step and no MATLAB on the runner.
+          A local hook can be skipped but a required check cannot.
+          The malt action annotates the changeset writes a job summary without needing MATLAB on the runner.
         </p>
         <ul class="mh-points">
-          <li><a :href="withBase('/usage/ci-cd')">GitLab</a> gets a Code Quality report from <code>--output gitlab</code>.</li>
+          <li>Rich annotations decorates the changed lines in the pull request.</li>
           <li><a :href="withBase('/usage/wasm')">malt-wasm</a> runs the linter in the browser and in Node.js.</li>
+          <li><a :href="withBase('/usage/ci-cd')">GitLab</a> gets a Code Quality report from <code>--output gitlab</code>.</li>
         </ul>
         <a class="mh-more" :href="withBase('/usage/github-action')">The GitHub Action →</a>
       </div>
@@ -402,7 +405,7 @@ const ruleGroups = [
     <section id="path-index" class="mh-section mh-split" aria-labelledby="mh-index-title">
       <div class="mh-split-copy">
         <p class="mh-kicker">malt-index</p>
-        <h2 id="mh-index-title">Read your MATLAB path from Python</h2>
+        <h2 id="mh-index-title">Read your MATLAB path index</h2>
         <p class="mh-section-lede">
           <code>malt-index</code> resolves functions, classes and packages the way MATLAB does, and reads their
           signatures, arguments and docstrings. Use it to build documentation and tools.
@@ -410,6 +413,7 @@ const ruleGroups = [
         <ul class="mh-points">
           <li>Nothing is evaluated: every value is read from the source.</li>
           <li>The same library is a <a :href="withBase('/api/rust')">Rust crate</a>.</li>
+          <li>Also available via maturin in the <a :href="withBase('/api/python')">Python library</a>.</li>
         </ul>
         <a class="mh-more" :href="withBase('/api/')">The path index →</a>
       </div>
