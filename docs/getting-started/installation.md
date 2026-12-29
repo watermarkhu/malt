@@ -4,34 +4,56 @@ icon: lucide/download
 
 # Installation
 
-Every channel installs the same `malt` command-line tool.
+Install malt using other of the channels below. Every channel installs the same `malt` command-line tool.
 
-## From PyPI (recommended)
+::: code-group
 
-The `malt` wheels bundle a prebuilt binary for Linux (glibc and musl, x86_64 and
-aarch64), macOS (Apple silicon), and Windows (x64 and arm64), so no Rust
-toolchain is needed:
-
-```bash
-uv tool install malt     # or: pipx install malt / pip install malt
-uvx malt src/   # run once without installing
+```bash [uv (recommended)]
+uv tool install malt
 ```
 
-`python -m malt` works too, which is handy inside virtual environments.
-
-## From crates.io
-
-The CLI is published as the `malt-cli` crate (the bare `malt` crate name belongs
-to another project); the installed binary is still `malt`:
-
-```bash
-cargo install malt-cli
+```bash [npm]
+npm install -g malt-wasm
 ```
 
-This needs a [Rust toolchain](https://rustup.rs/) and a C compiler (for the
-tree-sitter parser).
+```bash [bun]
+bun add -g malt-wasm
+```
 
-## From source
+```bash [cargo]
+cargo install malt-cli  # requires C complier for tree-sitter parser
+```
+
+:::
+
+Or use the following to run once without installing:
+
+::: code-group
+
+```bash [uvx (recommended)]
+uvx malt
+```
+
+```bash [npx]
+npx malt-wasm
+```
+
+```bash [bunx]
+bunx malt-wasm
+```
+
+:::
+
+Here, the [Pypi.org distribution](https://pypi.org/project/malt/) is recommended as its wheels bundle a prebuilt binary for
+
+- Linux (glibc and musl, x86_64 and aarch64)
+- macOS (Apple silicon)
+- and Windows (x64 and arm64)
+
+The npmjs distribution is built to [WebAssembly](../usage/wasm.md) and is published to npm as
+[`malt-wasm`](https://www.npmjs.com/package/malt-wasm).
+
+## Build from source
 
 ```bash
 git clone https://github.com/watermarkhu/malt.git
@@ -39,20 +61,7 @@ cd malt
 cargo install --path crates/malt_cli
 ```
 
-To build without installing, run `cargo build --release`; the binary is at
-`target/release/malt`.
-
-## In the browser or Node.js
-
-The WebAssembly build is published to npm as
-[`malt-wasm`](https://www.npmjs.com/package/malt-wasm). See
-[WebAssembly](../usage/wasm.md).
-
-## Verify the installation
-
-```bash
-malt --version
-```
+To build without installing, run `cargo build --release`.
 
 ## Next steps
 

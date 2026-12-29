@@ -22,8 +22,6 @@ malt src/
 malt
 ```
 
-Which files a folder run picks up, and which it skips, is set in [`.malt.toml`](../configuration.md#files-and-folders).
-
 ### Auto-fix issues
 
 ```bash
@@ -43,36 +41,17 @@ exclude = ["vendor/**", "test/fixtures/**"]
 NOPTS = "warn"
 ```
 
-malt looks for `.malt.toml` in the current working directory. In a MATLAB project with a [`matlab.toml`](https://www.mathworks.com/help/matlab/matlab_prog/toml-format-for-matlab-projects.html), the same settings can go in its `[user.malt]` table instead; see [Configuration](../configuration.md#matlab-toml). To use another file, pass it explicitly:
-
-```bash
-malt --config path/to/.malt.toml src/compute.m
-```
-
-## Example configuration
-
-```toml title=".malt.toml"
-[lint]
-# Exclude directories from linting
-exclude = ["vendor/**", "third_party/**"]
-
-[lint.rules]
-# Set severity per rule
-NOPTS = "error"
-
-[lint.rules.GOOD_PRACTICES_ENGINE]
-# Rule-specific parameters
-severity = "warn"
-max_variable_name_length = 32
-```
+To see what settings are available to be set in `.malt.toml`, see [Configuration](../configuration.md).
 
 ## Reading the output
 
 Each diagnostic is one grep-friendly line:
 
 ```malt-output
+$ malt src/compute.m
+
 src/compute.m:2:5 [I] NOPTS: Add a semicolon after the statement to hide the output (in a script).
-src/compute.m:4:5 [I] NOPTS: Add a semicolon after the statement to hide the output (in a script).
+src/compute.m:4:5 [W] NASGU: Value assigned to variable might be unused.
 
 Found 2 issues in 1 file.
 ```

@@ -74,7 +74,6 @@ export default defineConfig({
             { text: 'Python API', link: '/api/python' },
             { text: 'Rust API', link: '/api/rust' },
             { text: 'How MATLAB is read', link: '/api/behaviour' },
-            { text: 'Coming from maxx', link: '/api/maxx' },
             { text: 'Development', link: '/api/development' },
           ],
         },

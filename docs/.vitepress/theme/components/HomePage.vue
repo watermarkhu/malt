@@ -123,7 +123,7 @@ const ruleGroups = [
         <p class="mh-install-note" role="status">
           <template v-if="copied === 'hero'">{{ copyNote }}</template>
           <template v-else>
-            Install with uv, or with pipx, pip or Cargo.
+            Install with uv, or with npm, bun or Cargo.
             <a :href="withBase('/getting-started/installation')">All methods →</a>
           </template>
         </p>
@@ -439,7 +439,7 @@ const ruleGroups = [
       <p class="mh-install-note" role="status">
         <template v-if="copied === 'cta'">{{ copyNote }}</template>
         <template v-else>
-          Install with uv, or with pipx, pip or Cargo.
+          Install with uv, or with npm, bun or Cargo.
           <a :href="withBase('/getting-started/installation')">All methods →</a>
         </template>
       </p>
