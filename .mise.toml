@@ -18,7 +18,7 @@ jq = "latest"
 pinact = "latest"
 # Git hooks via hk (pinned; Renovate updates). Runs through `mise x` so every
 # contributor gets the pinned tools on PATH without activating mise.
-hk = "2.19.0"
+hk = "2.20.0"
 # Markdown linter for the docs (VitePress flavor) and GitHub Actions linter
 # (arbitre, formerly jactionlint: actionlint plus security rules), used by the hk pre-commit
 # hooks. arbitre runs shellcheck on the `run:` scripts of the workflows.
